@@ -19,7 +19,7 @@ Play: https://alex-salvatore.github.io/
 
 - Street View is billed per panorama *object* created. The game creates one per session and reuses it, and moving around inside it is free.
 - Finding random Street View spots (StreetViewService) is free.
-- The guess map uses free OpenStreetMap/CARTO tiles, not Google.
+- The guess map uses free OpenStreetMap tiles, not Google.
 
 ## Files
 

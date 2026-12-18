@@ -106,6 +106,7 @@ h2{font-family:"Space Grotesk",sans-serif;font-size:26px;margin:0}
 .map-wrap:not(.open) .leaflet-control-attribution{display:none}
 .leaflet-control-attribution{font-size:10px}
 .leaflet-container{background:#0e1512;font-family:Inter,sans-serif}
+.map-tiles{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.6)}
 
 /* result */
 #resultMap{position:absolute;inset:0}

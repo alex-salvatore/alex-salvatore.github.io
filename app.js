@@ -45,13 +45,14 @@
   const randIn = (a) => ({ lat: a[1] + Math.random() * (a[2] - a[1]), lng: a[3] + Math.random() * (a[4] - a[3]) });
 
   // ---------- Leaflet maps ----------
-  const TILE = "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png";
-  const ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>';
+  // Free OpenStreetMap tiles; style.css darkens them to match the game.
+  const TILE = cfg.tileUrl || "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+  const ATTR = cfg.tileAttribution || '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
   const icon = (cls) => L.divIcon({ className: "", html: `<div class="pin ${cls}"></div>`, iconSize: [22, 22], iconAnchor: [11, 11] });
   function makeMap(el, opts = {}) {
     const m = L.map(el, { worldCopyJump: true, minZoom: 1, zoomControl: false, attributionControl: false, ...opts }).setView([20, 0], 1);
     L.control.attribution({ position: "topleft", prefix: false }).addTo(m);
-    L.tileLayer(TILE, { subdomains: "abcd", maxZoom: 18, attribution: ATTR }).addTo(m);
+    L.tileLayer(TILE, { maxZoom: 18, attribution: ATTR, className: "map-tiles" }).addTo(m);
     return m;
   }
   let guessMap, resultMap, finalMap, resultLayer, finalLayer, guessMarker = null;

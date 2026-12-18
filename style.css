@@ -75,7 +75,7 @@ h2{font-family:"Space Grotesk",sans-serif;font-size:26px;margin:0}
 /* map: small in the corner, big when tapped */
 .map-wrap{position:absolute;z-index:4;right:calc(10px + var(--sar));bottom:calc(12px + var(--sab));
   width:210px;height:140px;border-radius:16px;overflow:hidden;border:1px solid rgba(255,255,255,.22);
-  background:#111a16;box-shadow:0 8px 30px rgba(0,0,0,.4);transition:width .22s ease,height .22s ease}
+  background:#aadaff;box-shadow:0 8px 30px rgba(0,0,0,.4);transition:width .22s ease,height .22s ease}
 #guessMap{position:absolute;inset:0}
 .map-cover{position:absolute;inset:0;z-index:500;background:transparent;border:0;cursor:pointer}
 .map-close{position:absolute;z-index:600;top:8px;right:8px;width:44px;height:44px;border-radius:12px;display:none;
@@ -106,7 +106,6 @@ h2{font-family:"Space Grotesk",sans-serif;font-size:26px;margin:0}
 .map-wrap:not(.open) .leaflet-control-attribution{display:none}
 .leaflet-control-attribution{font-size:10px}
 .leaflet-container{background:#0e1512;font-family:Inter,sans-serif}
-.map-tiles{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.6)}
 
 /* result */
 #resultMap{position:absolute;inset:0}

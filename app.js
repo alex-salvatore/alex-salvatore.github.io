@@ -16,6 +16,7 @@
   // ---------- helpers ----------
   const fmt = (n) => Math.round(n).toLocaleString("en-US");
   const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   function distanceKm(a, b) {
     const R = 6371, r = Math.PI / 180;
     const dLat = (b.lat - a.lat) * r, dLng = (b.lng - a.lng) * r;
@@ -43,35 +44,102 @@
     return AREAS[0];
   }
   const randIn = (a) => ({ lat: a[1] + Math.random() * (a[2] - a[1]), lng: a[3] + Math.random() * (a[4] - a[3]) });
+  const COLORS = { you: "#16a34a", real: "#f59e0b" };
 
-  // ---------- Leaflet maps ----------
-  // Free OpenStreetMap tiles; style.css darkens them to match the game.
-  const TILE = cfg.tileUrl || "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
-  const ATTR = cfg.tileAttribution || '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
-  const icon = (cls) => L.divIcon({ className: "", html: `<div class="pin ${cls}"></div>`, iconSize: [22, 22], iconAnchor: [11, 11] });
-  function makeMap(el, opts = {}) {
-    const m = L.map(el, { worldCopyJump: true, minZoom: 1, zoomControl: false, attributionControl: false, ...opts }).setView([20, 0], 1);
-    L.control.attribution({ position: "topleft", prefix: false }).addTo(m);
-    L.tileLayer(TILE, { maxZoom: 18, attribution: ATTR, className: "map-tiles" }).addTo(m);
-    return m;
+  // ---------- maps ----------
+  // Real game: Google Maps (the same map GeoGuessr uses), styled clean like theirs.
+  // Each map is created once per session and reused (Google bills per map created).
+  // Demo mode (?demo=1): a Leaflet/OpenStreetMap stand-in so the game can be tested without a key.
+  const CLEAN_STYLE = [
+    { featureType: "poi", stylers: [{ visibility: "off" }] },
+    { featureType: "transit", stylers: [{ visibility: "off" }] },
+    { featureType: "road", elementType: "labels.icon", stylers: [{ visibility: "off" }] },
+    { featureType: "administrative.land_parcel", stylers: [{ visibility: "off" }] }
+  ];
+
+  const GoogleMaps = {
+    make(el, interactive) {
+      const g = google.maps;
+      const map = new g.Map(el, {
+        center: { lat: 20, lng: 0 }, zoom: 1, minZoom: 1,
+        disableDefaultUI: true, zoomControl: interactive, clickableIcons: false,
+        gestureHandling: "greedy", keyboardShortcuts: false,
+        draggableCursor: interactive ? "crosshair" : null,
+        styles: CLEAN_STYLE, backgroundColor: "#aadaff"
+      });
+      const items = [];
+      const dot = (color) => ({ path: g.SymbolPath.CIRCLE, scale: 9, fillColor: color, fillOpacity: 1, strokeColor: "#fff", strokeWeight: 3 });
+      return {
+        onClick(fn) { map.addListener("click", (e) => fn({ lat: e.latLng.lat(), lng: e.latLng.lng() })); },
+        pin(pos, kind, label) {
+          const m = new g.Marker({ map, position: pos, icon: dot(COLORS[kind]), title: label || "", zIndex: kind === "you" ? 2 : 1 });
+          items.push(m);
+          return { move: (p) => m.setPosition(p), remove: () => { m.setMap(null); } };
+        },
+        line(a, b) {
+          items.push(new g.Polyline({
+            map, path: [a, b], geodesic: true, strokeOpacity: 0,
+            icons: [{ icon: { path: "M 0,-1 0,1", strokeOpacity: 1, strokeColor: "#1f2937", scale: 3 }, offset: "0", repeat: "12px" }]
+          }));
+        },
+        clear() { items.splice(0).forEach((x) => x.setMap(null)); },
+        reset() { map.setCenter({ lat: 20, lng: 0 }); map.setZoom(1); },
+        fit(points, pad, maxZoom) {
+          if (points.length === 1) { map.setCenter(points[0]); map.setZoom(4); return; }
+          const b = new g.LatLngBounds();
+          points.forEach((p) => b.extend(p));
+          map.fitBounds(b, pad);
+          g.event.addListenerOnce(map, "idle", () => { if (map.getZoom() > maxZoom) map.setZoom(maxZoom); });
+        },
+        resize() { /* Google Maps resizes itself */ }
+      };
+    }
+  };
+
+  const DemoMaps = {
+    make(el, interactive) {
+      const map = L.map(el, { worldCopyJump: true, minZoom: 1, zoomControl: false, attributionControl: false }).setView([20, 0], 1);
+      L.control.attribution({ position: "topleft", prefix: false }).addTo(map);
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18, attribution: "&copy; OpenStreetMap" }).addTo(map);
+      const layer = L.layerGroup().addTo(map);
+      const icon = (kind) => L.divIcon({ className: "", html: `<div class="pin" style="background:${COLORS[kind]}"></div>`, iconSize: [22, 22], iconAnchor: [11, 11] });
+      return {
+        onClick(fn) { map.on("click", (e) => { const w = e.latlng.wrap(); fn({ lat: w.lat, lng: w.lng }); }); },
+        pin(pos, kind) { const m = L.marker(pos, { icon: icon(kind), keyboard: false }).addTo(layer); return { move: (p) => m.setLatLng(p), remove: () => m.remove() }; },
+        line(a, b) { L.polyline([a, b], { color: "#1f2937", weight: 2, dashArray: "6 6" }).addTo(layer); },
+        clear() { layer.clearLayers(); },
+        reset() { map.setView([20, 0], 1); },
+        fit(points, pad, maxZoom) {
+          const bounds = L.latLngBounds(points.length === 1 ? [points[0], points[0]] : points);
+          map.fitBounds(bounds, { paddingTopLeft: [pad.left, pad.top], paddingBottomRight: [pad.right, pad.bottom], maxZoom: points.length === 1 ? 4 : maxZoom });
+        },
+        resize() { map.invalidateSize(); }
+      };
+    }
+  };
+  const Maps = () => (DEMO ? DemoMaps : GoogleMaps);
+
+  let guessMap, resultMap, finalMap, guessPin = null, guessPos = null;
+
+  // ---------- loading Google / demo libraries ----------
+  let libsReady = null, pano = null, svService = null;
+  function loadScript(src) {
+    return new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.async = true; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
   }
-  let guessMap, resultMap, finalMap, resultLayer, finalLayer, guessMarker = null;
-
-  // ---------- Google ----------
-  let googleReady = null, pano = null, svService = null;
-  function loadGoogle() {
-    if (DEMO) return Promise.resolve();
-    if (googleReady) return googleReady;
-    googleReady = new Promise((resolve, reject) => {
+  function loadLibs() {
+    if (libsReady) return libsReady;
+    if (DEMO) {
+      const css = document.createElement("link"); css.rel = "stylesheet"; css.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"; document.head.appendChild(css);
+      libsReady = loadScript("https://unpkg.com/leaflet@1.9.4/dist/leaflet.js").catch((e) => { libsReady = null; throw e; });
+      return libsReady;
+    }
+    libsReady = new Promise((resolve, reject) => {
       window.__sgGoogleLoaded = resolve;
       window.gm_authFailure = () => keyProblem("Google rejected this key. Check that the Maps JavaScript API is turned on, billing is set up, and the key allows this website.");
-      const s = document.createElement("script");
-      s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&v=weekly&loading=async&callback=__sgGoogleLoaded`;
-      s.async = true;
-      s.onerror = () => { googleReady = null; reject(new Error("load")); };
-      document.head.appendChild(s);
+      loadScript(`https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&v=weekly&loading=async&callback=__sgGoogleLoaded`)
+        .catch(() => { libsReady = null; reject(new Error("load")); });
     });
-    return googleReady;
+    return libsReady;
   }
   function keyProblem(msg) {
     clearInterval(timerId);
@@ -81,10 +149,7 @@
   }
 
   function findPanorama(avoid) {
-    if (DEMO) {
-      const p = randIn(pickArea());
-      return Promise.resolve({ id: "demo", pos: p });
-    }
+    if (DEMO) return Promise.resolve({ id: "demo", pos: randIn(pickArea()) });
     svService = svService || new google.maps.StreetViewService();
     const src = google.maps.StreetViewSource;
     return new Promise((resolve, reject) => {
@@ -133,17 +198,18 @@
 
   function setMapOpen(open) {
     $("mapWrap").classList.toggle("open", open);
-    const fix = () => guessMap && guessMap.invalidateSize();
+    const fix = () => guessMap && guessMap.resize();
     setTimeout(fix, 60); setTimeout(fix, 260);
   }
 
   function resetGuess() {
-    if (guessMarker) { guessMarker.remove(); guessMarker = null; }
+    if (guessPin) { guessPin.remove(); guessPin = null; }
+    guessPos = null;
     $("mapWrap").classList.remove("pinned");
     $("guessBtn").disabled = true;
     $("guessBtn").textContent = "Place your pin";
     setMapOpen(false);
-    guessMap.setView([20, 0], 1);
+    guessMap.reset();
   }
 
   function startTimer() {
@@ -167,28 +233,30 @@
     busy = true;
     round++;
     show("game");
-    if (!guessMap) {
-      guessMap = makeMap($("guessMap"));
-      guessMap.on("click", (e) => {
-        if (!$("mapWrap").classList.contains("open")) return;
-        const ll = e.latlng.wrap();
-        if (guessMarker) guessMarker.setLatLng(ll);
-        else guessMarker = L.marker(ll, { icon: icon("you"), keyboard: false }).addTo(guessMap);
-        $("mapWrap").classList.add("pinned");
-        $("guessBtn").disabled = false;
-        $("guessBtn").textContent = "Guess";
-      });
-    }
-    resetGuess();
     $("roundLabel").textContent = `${round} / ${ROUNDS}`;
     $("scoreLabel").textContent = fmt(total);
     $("timer").textContent = seconds ? clock(seconds) : "";
     $("loading").classList.add("show");
     try {
-      await loadGoogle();
+      await loadLibs();
+      if (!guessMap) {
+        guessMap = Maps().make($("guessMap"), true);
+        guessMap.onClick((p) => {
+          if (!$("mapWrap").classList.contains("open")) return;
+          guessPos = p;
+          if (guessPin) guessPin.move(p); else guessPin = guessMap.pin(p, "you", "Your guess");
+          $("mapWrap").classList.add("pinned");
+          $("guessBtn").disabled = false;
+          $("guessBtn").textContent = "Guess";
+        });
+      }
+      resetGuess();
       current = await findPanorama(history.map((h) => h.actual));
       showPanorama(current.id);
-      setTimeout(() => { $("loading").classList.remove("show"); startTimer(); busy = false; }, DEMO ? 100 : 600);
+      await wait(DEMO ? 100 : 600);
+      $("loading").classList.remove("show");
+      startTimer();
+      busy = false;
     } catch (e) {
       busy = false;
       round--;
@@ -202,8 +270,7 @@
   function submitGuess() {
     if (!current || busy) return;
     clearInterval(timerId);
-    const guess = guessMarker ? guessMarker.getLatLng() : null;
-    const g = guess ? { lat: guess.lat, lng: guess.lng } : null;
+    const g = guessPos;
     const km = g ? distanceKm(g, current.pos) : null;
     const pts = scoreFor(km);
     total += pts;
@@ -212,32 +279,27 @@
     showResult(history[history.length - 1]);
   }
 
-  function drawPair(layer, h, n) {
-    L.marker(h.actual, { icon: icon("real"), keyboard: false }).addTo(layer)
-      .bindTooltip(n ? `Round ${n}` : "Actual spot", { direction: "top", offset: [0, -10] });
-    if (h.guess) {
-      L.marker(h.guess, { icon: icon("you"), keyboard: false }).addTo(layer);
-      L.polyline([h.guess, h.actual], { color: "#fff", weight: 2, dashArray: "6 6", opacity: 0.85 }).addTo(layer);
-    }
+  function drawPair(map, h, n) {
+    map.pin(h.actual, "real", n ? `Round ${n}` : "Actual spot");
+    if (h.guess) { map.pin(h.guess, "you", "Your guess"); map.line(h.guess, h.actual); }
   }
-  function fit(map, h, card) {
-    const pts = h.flatMap((x) => (x.guess ? [x.guess, x.actual] : [x.actual]));
-    let br = [50, 50];
+  function fitTo(map, list, card) {
+    const pts = list.flatMap((x) => (x.guess ? [x.guess, x.actual] : [x.actual]));
+    const pad = { top: 70, left: 50, right: 50, bottom: 50 };
     if (card) { // keep pins clear of the result card
       const r = card.getBoundingClientRect();
-      if (r.width < innerWidth * 0.6) br = [innerWidth - r.left + 30, 50]; else br = [50, innerHeight - r.top + 30];
+      if (r.width < innerWidth * 0.6) pad.right = innerWidth - r.left + 30; else pad.bottom = innerHeight - r.top + 30;
     }
-    const bounds = L.latLngBounds(pts.length === 1 ? [pts[0], pts[0]] : pts);
-    map.fitBounds(bounds, { paddingTopLeft: [50, 70], paddingBottomRight: br, maxZoom: pts.length === 1 ? 4 : 12 });
+    map.fit(pts, pad, 12);
   }
 
   function showResult(h) {
     show("result");
-    if (!resultMap) { resultMap = makeMap($("resultMap"), { zoomControl: false }); resultLayer = L.layerGroup().addTo(resultMap); }
-    resultMap.invalidateSize();
-    resultLayer.clearLayers();
-    drawPair(resultLayer, h);
-    fit(resultMap, [h], document.querySelector(".result-card"));
+    if (!resultMap) resultMap = Maps().make($("resultMap"), false);
+    resultMap.resize();
+    resultMap.clear();
+    drawPair(resultMap, h);
+    fitTo(resultMap, [h], document.querySelector(".result-card"));
     $("resPoints").textContent = fmt(h.pts);
     $("resDist").textContent = distText(h.km);
     $("resBar").style.width = "0";
@@ -255,12 +317,12 @@
     $("finalBest").textContent = isBest ? "New best score!" : `Best: ${fmt(best)}`;
     $("finalList").innerHTML = history.map((h, i) =>
       `<li><b>Round ${i + 1}</b><span>${distText(h.km)}</span><b>${fmt(h.pts)}</b></li>`).join("");
-    if (!finalMap) { finalMap = makeMap($("finalMap")); finalLayer = L.layerGroup().addTo(finalMap); }
+    if (!finalMap) finalMap = Maps().make($("finalMap"), false);
     setTimeout(() => {
-      finalMap.invalidateSize();
-      finalLayer.clearLayers();
-      history.forEach((h, i) => drawPair(finalLayer, h, i + 1));
-      fit(finalMap, history);
+      finalMap.resize();
+      finalMap.clear();
+      history.forEach((h, i) => drawPair(finalMap, h, i + 1));
+      fitTo(finalMap, history);
     }, 50);
   }
 
@@ -292,7 +354,7 @@
     const changed = k !== apiKey;
     apiKey = k; store.set("sg_key", k);
     seconds = Number($("timeInput").value); store.set("sg_secs", String(seconds));
-    if (changed && googleReady) { location.reload(); return; } // a new key needs a fresh Google load
+    if (changed && libsReady && !DEMO) { location.reload(); return; } // a new key needs a fresh Google load
     refreshStart();
   });
   $("mapCover").addEventListener("click", () => setMapOpen(true));
@@ -305,7 +367,7 @@
     if (pano && current) { pano.setPano(current.id); }
   });
   $("nextBtn").addEventListener("click", () => (round >= ROUNDS ? showFinal() : nextRound()));
-  addEventListener("resize", () => { [guessMap, resultMap, finalMap].forEach((m) => m && m.invalidateSize()); });
+  addEventListener("resize", () => { [guessMap, resultMap, finalMap].forEach((m) => m && m.resize()); });
 
   // iPhone Home Screen icon: iOS needs a PNG, so draw the SVG icon to one.
   (() => {

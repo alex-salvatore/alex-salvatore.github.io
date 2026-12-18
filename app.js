@@ -44,7 +44,42 @@
     return AREAS[0];
   }
   const randIn = (a) => ({ lat: a[1] + Math.random() * (a[2] - a[1]), lng: a[3] + Math.random() * (a[4] - a[3]) });
-  const COLORS = { you: "#16a34a", real: "#f59e0b" };
+  const COLORS = { you: "#16a34a", real: "#f59e0b", bot: "#ef4444" };
+
+  // ---------- versus bot ----------
+  // Difficulty 1-10 sets how close the bot guesses and how fast it locks in.
+  // Places that are easy to recognise make it quicker and closer; hard ones slow it down and throw it off.
+  const VS_SECONDS = 15;
+  const AREA_HARDNESS = {
+    "Japan": .15, "UK & Ireland": .2, "Italy": .2, "France": .25, "Spain & Portugal": .25, "Israel": .2,
+    "Taiwan": .2, "South Korea": .2, "Greece": .25, "New Zealand": .3, "Sri Lanka": .3, "Thailand": .35,
+    "USA West": .4, "USA Central": .5, "USA East": .4, "Canada": .45, "Germany & Benelux": .35, "Nordics": .45,
+    "Australia East": .4, "Australia West": .5, "South Africa": .4, "Philippines": .4, "Malaysia": .4,
+    "Mexico": .55, "Chile": .5, "Uruguay": .55, "Turkey": .5, "Poland & Czechia": .55, "Baltics": .6,
+    "Guatemala": .6, "Ecuador": .6, "Colombia": .6, "Peru": .65, "Indonesia": .65, "India": .6,
+    "Balkans": .7, "Romania & Bulgaria": .7, "Argentina": .7, "Brazil": .7, "Senegal": .7, "Alaska": .55,
+    "Kenya & Uganda": .75, "Ghana & Nigeria": .75, "Russia West": .8, "Mongolia": .85
+  };
+  const levelName = (l) => (l <= 3 ? "Easy" : l <= 6 ? "Medium" : l <= 8 ? "Hard" : "Expert");
+  function hardnessFor(area) {
+    const h = AREA_HARDNESS[area] ?? 0.5;
+    return Math.min(1, Math.max(0, h + (Math.random() - 0.5) * 0.3)); // every round varies a bit
+  }
+  function botDelaySeconds(level, hard) {
+    const base = 70 * Math.pow(0.82, level - 1);            // level 1 ≈ 70 s, level 10 ≈ 12 s
+    return base * (0.7 + hard * 0.6) * (0.8 + Math.random() * 0.4);
+  }
+  function botGuessFor(actual, level, hard) {
+    const base = 4000 * Math.pow(0.68, level - 1);          // level 1 ≈ 4,000 km off, level 10 ≈ 125 km
+    const luck = Math.exp((Math.random() * 2 - 1) * 0.9);   // some good rounds, some bad
+    const km = Math.min(15000, base * (0.5 + hard * 1.2) * luck);
+    const R = 6371, d = km / R, br = Math.random() * 2 * Math.PI, toR = Math.PI / 180;
+    const la1 = actual.lat * toR, lo1 = actual.lng * toR;
+    const la2 = Math.asin(Math.sin(la1) * Math.cos(d) + Math.cos(la1) * Math.sin(d) * Math.cos(br));
+    const lo2 = lo1 + Math.atan2(Math.sin(br) * Math.sin(d) * Math.cos(la1), Math.cos(d) - Math.sin(la1) * Math.sin(la2));
+    let lng = lo2 / toR; lng = ((lng + 540) % 360) - 180;
+    return { lat: Math.max(-85, Math.min(85, la2 / toR)), lng };
+  }
 
   // ---------- maps ----------
   // Real game: Google Maps (the same map GeoGuessr uses), styled clean like theirs.
@@ -149,20 +184,21 @@
   }
 
   function findPanorama(avoid) {
-    if (DEMO) return Promise.resolve({ id: "demo", pos: randIn(pickArea()) });
+    if (DEMO) { const a = pickArea(); return Promise.resolve({ id: "demo", pos: randIn(a), area: a[0] }); }
     svService = svService || new google.maps.StreetViewService();
     const src = google.maps.StreetViewSource;
     return new Promise((resolve, reject) => {
       let tries = 0;
       const attempt = () => {
         if (++tries > 60) return reject(new Error("none"));
-        const req = { location: randIn(pickArea()), radius: 50000, preference: google.maps.StreetViewPreference.NEAREST };
+        const area = pickArea();
+        const req = { location: randIn(area), radius: 50000, preference: google.maps.StreetViewPreference.NEAREST };
         if (src && src.GOOGLE) req.sources = [src.GOOGLE]; else if (src) req.source = src.OUTDOOR;
         svService.getPanorama(req, (data, status) => {
           if (status === "OK" && data && data.location && data.links && data.links.length &&
               /google/i.test(data.copyright || "")) {
             const pos = { lat: data.location.latLng.lat(), lng: data.location.latLng.lng() };
-            if (!avoid.some((p) => distanceKm(p, pos) < 200)) return resolve({ id: data.location.pano, pos });
+            if (!avoid.some((p) => distanceKm(p, pos) < 200)) return resolve({ id: data.location.pano, pos, area: area[0] });
           }
           attempt();
         });
@@ -194,7 +230,10 @@
   }
 
   // ---------- game state ----------
-  let round = 0, total = 0, history = [], current = null, timerId = null, endsAt = 0, busy = false;
+  let round = 0, total = 0, history = [], current = null, timerId = null, endsAt = Infinity, busy = false;
+  let mode = "solo", levelChoice = 5, botLevel = 5, botTotal = 0;
+  let roundDone = false, playerLocked = false, playerGuess = null;
+  let bot = { guessed: false, guess: null, dueAt: 0, hard: 0.5 }, botTimer = null;
 
   function setMapOpen(open) {
     $("mapWrap").classList.toggle("open", open);
@@ -205,27 +244,52 @@
   function resetGuess() {
     if (guessPin) { guessPin.remove(); guessPin = null; }
     guessPos = null;
-    $("mapWrap").classList.remove("pinned");
+    $("mapWrap").classList.remove("pinned", "locked");
     $("guessBtn").disabled = true;
     $("guessBtn").textContent = "Place your pin";
     setMapOpen(false);
     guessMap.reset();
   }
 
+  // The round clock. endsAt = Infinity means "no timer" (until a versus countdown starts).
+  function tick() {
+    const t = $("timer");
+    if (endsAt === Infinity) { t.classList.add("hidden"); return; }
+    const left = Math.max(0, (endsAt - Date.now()) / 1000);
+    t.classList.remove("hidden");
+    t.textContent = clock(Math.ceil(left));
+    t.classList.toggle("low", left <= 15);
+    if (left <= 0) { clearInterval(timerId); timeUp(); }
+  }
   function startTimer() {
     clearInterval(timerId);
-    const t = $("timer");
-    if (!seconds) { t.classList.add("hidden"); return; }
-    t.classList.remove("hidden", "low");
-    endsAt = Date.now() + seconds * 1000;
-    const tick = () => {
-      const left = Math.max(0, (endsAt - Date.now()) / 1000);
-      t.textContent = clock(Math.ceil(left));
-      t.classList.toggle("low", left <= 15);
-      if (left <= 0) { clearInterval(timerId); submitGuess(); }
-    };
+    $("timer").classList.remove("low");
+    endsAt = seconds ? Date.now() + seconds * 1000 : Infinity;
     tick();
     timerId = setInterval(tick, 250);
+  }
+  function countdown(sec) { endsAt = Math.min(endsAt, Date.now() + sec * 1000); tick(); }
+
+  function setBotStatus(text, done) {
+    $("botStatus").textContent = text;
+    $("botStatus").classList.toggle("done", !!done);
+  }
+  function startBot() {
+    clearTimeout(botTimer);
+    bot = { guessed: false, guess: null, hard: hardnessFor(current.area), dueAt: 0 };
+    let delay = botDelaySeconds(botLevel, bot.hard);
+    if (seconds) delay = Math.min(delay, seconds - 3); // the bot always guesses before time runs out
+    bot.dueAt = Date.now() + delay * 1000;
+    botTimer = setTimeout(botLocks, delay * 1000);
+    setBotStatus(`Bot (level ${botLevel}) is looking around…`);
+  }
+  function botLocks() {
+    if (bot.guessed || roundDone) return;
+    bot.guessed = true;
+    bot.guess = botGuessFor(current.pos, botLevel, bot.hard);
+    if (playerLocked) { finishRound(); return; }
+    setBotStatus(`Bot guessed! You have ${VS_SECONDS} seconds`, true);
+    countdown(VS_SECONDS);
   }
 
   async function nextRound() {
@@ -235,7 +299,10 @@
     show("game");
     $("roundLabel").textContent = `${round} / ${ROUNDS}`;
     $("scoreLabel").textContent = fmt(total);
+    $("botScoreLabel").textContent = fmt(botTotal);
     $("timer").textContent = seconds ? clock(seconds) : "";
+    clearTimeout(botTimer);
+    setBotStatus("");
     $("loading").classList.add("show");
     try {
       await loadLibs();
@@ -244,6 +311,7 @@
         guessMap.onClick((p) => {
           if (!$("mapWrap").classList.contains("open")) return;
           guessPos = p;
+          if (playerLocked) return;
           if (guessPin) guessPin.move(p); else guessPin = guessMap.pin(p, "you", "Your guess");
           $("mapWrap").classList.add("pinned");
           $("guessBtn").disabled = false;
@@ -255,7 +323,10 @@
       showPanorama(current.id);
       await wait(DEMO ? 100 : 600);
       $("loading").classList.remove("show");
+      roundDone = false; playerLocked = false; playerGuess = null;
+      $("waitBot").classList.remove("show");
       startTimer();
+      if (mode === "versus") startBot();
       busy = false;
     } catch (e) {
       busy = false;
@@ -267,24 +338,56 @@
     }
   }
 
+  // Player presses Guess.
   function submitGuess() {
-    if (!current || busy) return;
+    if (!current || busy || roundDone || playerLocked) return;
+    playerLocked = true;
+    playerGuess = guessPos;
+    if (mode !== "versus" || bot.guessed) { finishRound(); return; }
+    // You guessed first: the bot now has 15 seconds.
+    setMapOpen(false);
+    $("mapWrap").classList.add("locked");
+    $("waitBot").classList.add("show");
+    const deadline = Date.now() + VS_SECONDS * 1000;
+    countdown(VS_SECONDS);
+    clearTimeout(botTimer);
+    botTimer = setTimeout(botLocks, Math.max(0, Math.min(bot.dueAt, deadline) - Date.now()));
+  }
+  // Round clock ran out.
+  function timeUp() {
+    if (!current || roundDone) return;
+    if (!playerLocked) { playerLocked = true; playerGuess = guessPos; } // a placed pin still counts
+    if (mode === "versus" && !bot.guessed) { bot.guessed = true; bot.guess = botGuessFor(current.pos, botLevel, bot.hard); }
+    finishRound();
+  }
+  function finishRound() {
+    if (roundDone) return;
+    roundDone = true;
     clearInterval(timerId);
-    const g = guessPos;
+    clearTimeout(botTimer);
+    $("waitBot").classList.remove("show");
+    const g = playerGuess;
     const km = g ? distanceKm(g, current.pos) : null;
     const pts = scoreFor(km);
     total += pts;
-    history.push({ guess: g, actual: current.pos, km, pts });
+    const entry = { guess: g, actual: current.pos, km, pts };
+    if (mode === "versus") {
+      const bkm = distanceKm(bot.guess, current.pos);
+      entry.bot = { guess: bot.guess, km: bkm, pts: scoreFor(bkm) };
+      botTotal += entry.bot.pts;
+    }
+    history.push(entry);
     current = null;
-    showResult(history[history.length - 1]);
+    showResult(entry);
   }
 
   function drawPair(map, h, n) {
     map.pin(h.actual, "real", n ? `Round ${n}` : "Actual spot");
     if (h.guess) { map.pin(h.guess, "you", "Your guess"); map.line(h.guess, h.actual); }
+    if (h.bot) { map.pin(h.bot.guess, "bot", "Bot's guess"); map.line(h.bot.guess, h.actual); }
   }
   function fitTo(map, list, card) {
-    const pts = list.flatMap((x) => (x.guess ? [x.guess, x.actual] : [x.actual]));
+    const pts = list.flatMap((x) => [x.actual, ...(x.guess ? [x.guess] : []), ...(x.bot ? [x.bot.guess] : [])]);
     const pad = { top: 70, left: 50, right: 50, bottom: 50 };
     if (card) { // keep pins clear of the result card
       const r = card.getBoundingClientRect();
@@ -304,6 +407,16 @@
     $("resDist").textContent = distText(h.km);
     $("resBar").style.width = "0";
     requestAnimationFrame(() => requestAnimationFrame(() => { $("resBar").style.width = `${(h.pts / 5000) * 100}%`; }));
+    if (h.bot) {
+      $("vsYouPts").textContent = fmt(h.pts);
+      $("vsYouDist").textContent = distText(h.km);
+      $("vsBotPts").textContent = fmt(h.bot.pts);
+      $("vsBotDist").textContent = distText(h.bot.km);
+      $("vsBotName").textContent = `Bot ${botLevel}`;
+      document.querySelector(".vs-row.you").classList.toggle("win", h.pts > h.bot.pts);
+      document.querySelector(".vs-row.bot").classList.toggle("win", h.bot.pts > h.pts);
+      $("vsTotal").textContent = `Total: You ${fmt(total)} · Bot ${fmt(botTotal)}`;
+    }
     $("nextBtn").textContent = round >= ROUNDS ? "See final score" : "Next round";
     $("nextBtn").focus({ preventScroll: true });
   }
@@ -311,12 +424,21 @@
   function showFinal() {
     show("final");
     const best = Number(store.get("sg_best", 0));
-    const isBest = total > best;
+    const isBest = mode === "solo" && total > best;
     if (isBest) store.set("sg_best", total);
     $("finalScore").textContent = fmt(total);
     $("finalBest").textContent = isBest ? "New best score!" : `Best: ${fmt(best)}`;
-    $("finalList").innerHTML = history.map((h, i) =>
-      `<li><b>Round ${i + 1}</b><span>${distText(h.km)}</span><b>${fmt(h.pts)}</b></li>`).join("");
+    if (mode === "versus") {
+      $("finalWinner").textContent = total > botTotal ? "You win!" : total < botTotal ? "Bot wins" : "It's a tie";
+      $("finalLabel").textContent = "Your score";
+      $("finalBot").textContent = `Bot (level ${botLevel}): ${fmt(botTotal)}`;
+      $("finalList").innerHTML = history.map((h, i) =>
+        `<li><b>Round ${i + 1}</b><span>You ${fmt(h.pts)} · Bot ${fmt(h.bot.pts)}</span><b>${h.pts > h.bot.pts ? "Won" : h.pts < h.bot.pts ? "Lost" : "Tie"}</b></li>`).join("");
+    } else {
+      $("finalLabel").textContent = "Final score";
+      $("finalList").innerHTML = history.map((h, i) =>
+        `<li><b>Round ${i + 1}</b><span>${distText(h.km)}</span><b>${fmt(h.pts)}</b></li>`).join("");
+    }
     if (!finalMap) finalMap = Maps().make($("finalMap"), false);
     setTimeout(() => {
       finalMap.resize();
@@ -326,9 +448,14 @@
     }, 50);
   }
 
-  function newGame() {
+  function newGame(m = mode) {
     if (!apiKey && !DEMO) { $("keyError").textContent = ""; show("setup"); return; }
-    round = 0; total = 0; history = []; current = null; busy = false;
+    mode = m;
+    botLevel = levelChoice === "random" ? 1 + Math.floor(Math.random() * 10) : levelChoice;
+    document.body.classList.toggle("versus", mode === "versus");
+    $("scoreName").textContent = mode === "versus" ? "You" : "Score";
+    $("botName").textContent = `Bot ${botLevel}`;
+    round = 0; total = 0; botTotal = 0; history = []; current = null; busy = false;
     nextRound();
   }
 
@@ -336,12 +463,20 @@
     $("timeLabel").textContent = seconds ? clock(seconds) : "no timer";
     const best = Number(store.get("sg_best", 0));
     $("bestLine").textContent = best ? `Best: ${fmt(best)}` : "";
+    document.body.classList.remove("versus");
+    clearTimeout(botTimer); clearInterval(timerId);
     show("start");
   }
 
   // ---------- wiring ----------
-  $("playBtn").addEventListener("click", newGame);
-  $("againBtn").addEventListener("click", newGame);
+  $("playBtn").addEventListener("click", () => newGame("solo"));
+  $("againBtn").addEventListener("click", () => newGame());
+  $("versusBtn").addEventListener("click", () => show("versus"));
+  $("versusBack").addEventListener("click", refreshStart);
+  document.querySelectorAll(".lvl").forEach((b) => b.addEventListener("click", () => {
+    levelChoice = Number(b.dataset.lvl); newGame("versus");
+  }));
+  $("levelRandom").addEventListener("click", () => { levelChoice = "random"; newGame("versus"); });
   $("menuBtn").addEventListener("click", refreshStart);
   $("settingsBtn").addEventListener("click", () => {
     $("keyInput").value = apiKey; $("timeInput").value = String(seconds); $("keyError").textContent = ""; show("setup");
@@ -383,6 +518,6 @@
   })();
 
   // expose for tests
-  window.__sg = { distanceKm, scoreFor };
+  window.__sg = { distanceKm, scoreFor, botGuessFor, botDelaySeconds, state: () => ({ mode, botLevel, total, botTotal, round, bot, playerLocked, roundDone, endsAt }) };
   refreshStart();
 })();

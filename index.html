@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 
@@ -32,9 +32,34 @@
     </svg>
     <h1>Sals <span>Guesser</span></h1>
     <p class="sub">5 rounds · <span id="timeLabel">2:00</span> each · up to 25,000 points</p>
-    <button id="playBtn" class="btn primary big">Play</button>
+    <div class="modes">
+      <button id="playBtn" class="btn primary big">Solo</button>
+      <button id="versusBtn" class="btn ghost big">Versus</button>
+    </div>
     <p id="bestLine" class="best"></p>
     <button id="settingsBtn" class="link">Settings</button>
+  </div>
+</section>
+
+<!-- VERSUS: PICK BOT LEVEL -->
+<section id="versus" class="screen">
+  <div class="start-card wide">
+    <h2>Versus a bot</h2>
+    <p class="sub">Pick how good the bot is. When one of you guesses, the other has 15 seconds.</p>
+    <div class="level-grid">
+      <button class="lvl" data-lvl="1"><b>1</b><span>Easy</span></button>
+      <button class="lvl" data-lvl="2"><b>2</b><span>Easy</span></button>
+      <button class="lvl" data-lvl="3"><b>3</b><span>Easy</span></button>
+      <button class="lvl" data-lvl="4"><b>4</b><span>Medium</span></button>
+      <button class="lvl" data-lvl="5"><b>5</b><span>Medium</span></button>
+      <button class="lvl" data-lvl="6"><b>6</b><span>Medium</span></button>
+      <button class="lvl" data-lvl="7"><b>7</b><span>Hard</span></button>
+      <button class="lvl" data-lvl="8"><b>8</b><span>Hard</span></button>
+      <button class="lvl" data-lvl="9"><b>9</b><span>Expert</span></button>
+      <button class="lvl" data-lvl="10"><b>10</b><span>Expert</span></button>
+    </div>
+    <button id="levelRandom" class="btn primary big">Random level</button>
+    <button id="versusBack" class="link">Back</button>
   </div>
 </section>
 
@@ -66,10 +91,13 @@
   <header class="hud glass">
     <div class="logo">Sals<span> Guesser</span></div>
     <div class="stat"><span>Round</span><b id="roundLabel">1 / 5</b></div>
-    <div class="stat"><span>Score</span><b id="scoreLabel">0</b></div>
+    <div class="stat"><span id="scoreName">Score</span><b id="scoreLabel">0</b></div>
+    <div class="stat vs-only"><span id="botName">Bot</span><b id="botScoreLabel">0</b></div>
   </header>
 
   <div id="timer" class="timer glass">2:00</div>
+  <div id="botStatus" class="bot-status glass vs-only" role="status"></div>
+  <div id="waitBot" class="wait-bot glass" role="status">Guess locked in. Waiting for the bot…</div>
 
   <button id="homeBtn" class="icon-btn glass" aria-label="Return to start point">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
@@ -89,11 +117,16 @@
 <section id="result" class="screen">
   <div id="resultMap"></div>
   <div class="result-card glass">
-    <div class="result-top">
+    <div class="result-top solo-only">
       <div><span class="label">Points</span><b id="resPoints" class="points">0</b></div>
       <div class="right"><span class="label">Distance</span><b id="resDist">—</b></div>
     </div>
-    <div class="bar"><div id="resBar"></div></div>
+    <div class="bar solo-only"><div id="resBar"></div></div>
+    <div class="vs-rows vs-only">
+      <div class="vs-row you"><i></i><span>You</span><em id="vsYouDist">—</em><b id="vsYouPts">0</b></div>
+      <div class="vs-row bot"><i></i><span id="vsBotName">Bot</span><em id="vsBotDist">—</em><b id="vsBotPts">0</b></div>
+      <div class="vs-total" id="vsTotal"></div>
+    </div>
     <button id="nextBtn" class="btn primary big">Next round</button>
   </div>
 </section>
@@ -102,9 +135,11 @@
 <section id="final" class="screen">
   <div class="final-wrap">
     <div class="final-head">
-      <span class="label">Final score</span>
+      <b id="finalWinner" class="final-winner vs-only"></b>
+      <span class="label" id="finalLabel">Final score</span>
       <b id="finalScore" class="final-score">0</b>
-      <span id="finalBest" class="best"></span>
+      <span id="finalBest" class="best solo-only"></span>
+      <span id="finalBot" class="final-bot vs-only"></span>
     </div>
     <div id="finalMap"></div>
     <ol id="finalList" class="final-list"></ol>
@@ -117,6 +152,6 @@
 
 <script src="config.js"></script>
 <script src="locations.js"></script>
-<script src="app.js?v=3"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

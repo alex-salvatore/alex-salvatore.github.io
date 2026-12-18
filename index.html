@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Sals Guesser</title>
+<meta name="description" content="Dropped somewhere in the world on Google Street View. Look around, move, then pin your guess on the map.">
+<meta name="theme-color" content="#0b1410">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Sals Guesser">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link id="touchIcon" rel="apple-touch-icon" href="icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- START -->
+<section id="start" class="screen active">
+  <div class="start-card">
+    <svg class="globe" viewBox="0 0 120 120" aria-hidden="true">
+      <circle cx="60" cy="60" r="52" fill="none" stroke="currentColor" stroke-width="3"/>
+      <ellipse cx="60" cy="60" rx="22" ry="52" fill="none" stroke="currentColor" stroke-width="2"/>
+      <path d="M8 60h104M16 34h88M16 86h88" stroke="currentColor" stroke-width="2"/>
+      <path d="M84 30c-9 0-16 7-16 16 0 12 16 28 16 28s16-16 16-28c0-9-7-16-16-16z" fill="#4ade80" stroke="#0b1410" stroke-width="3"/>
+      <circle cx="84" cy="46" r="5" fill="#0b1410"/>
+    </svg>
+    <h1>Sals <span>Guesser</span></h1>
+    <p class="sub">5 rounds · <span id="timeLabel">2:00</span> each · up to 25,000 points</p>
+    <button id="playBtn" class="btn primary big">Play</button>
+    <p id="bestLine" class="best"></p>
+    <button id="settingsBtn" class="link">Settings</button>
+  </div>
+</section>
+
+<!-- KEY SETUP -->
+<section id="setup" class="screen">
+  <form id="keyForm" class="start-card">
+    <h2>Connect Google Street View</h2>
+    <p class="sub">Paste your Google Maps API key. It stays on this device only.</p>
+    <label for="keyInput">API key</label>
+    <input id="keyInput" autocomplete="off" spellcheck="false" placeholder="Paste key here">
+    <label for="timeInput">Seconds per round</label>
+    <select id="timeInput">
+      <option value="60">1:00</option>
+      <option value="120" selected>2:00</option>
+      <option value="180">3:00</option>
+      <option value="0">No timer</option>
+    </select>
+    <p id="keyError" class="error" role="alert"></p>
+    <button class="btn primary big" type="submit">Save</button>
+    <button id="setupBack" class="link" type="button">Back</button>
+  </form>
+</section>
+
+<!-- GAME -->
+<section id="game" class="screen">
+  <div id="pano"></div>
+  <div id="loading" class="loading"><div class="spinner"></div><span>Finding a place…</span></div>
+
+  <header class="hud glass">
+    <div class="logo">Sals<span> Guesser</span></div>
+    <div class="stat"><span>Round</span><b id="roundLabel">1 / 5</b></div>
+    <div class="stat"><span>Score</span><b id="scoreLabel">0</b></div>
+  </header>
+
+  <div id="timer" class="timer glass">2:00</div>
+
+  <button id="homeBtn" class="icon-btn glass" aria-label="Return to start point">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+  </button>
+
+  <div id="mapWrap" class="map-wrap">
+    <div id="guessMap"></div>
+    <button id="mapCover" class="map-cover" aria-label="Open map to guess"></button>
+    <button id="mapClose" class="map-close glass" aria-label="Shrink map">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+    <button id="guessBtn" class="btn primary guess" disabled>Place your pin</button>
+  </div>
+</section>
+
+<!-- ROUND RESULT -->
+<section id="result" class="screen">
+  <div id="resultMap"></div>
+  <div class="result-card glass">
+    <div class="result-top">
+      <div><span class="label">Points</span><b id="resPoints" class="points">0</b></div>
+      <div class="right"><span class="label">Distance</span><b id="resDist">—</b></div>
+    </div>
+    <div class="bar"><div id="resBar"></div></div>
+    <button id="nextBtn" class="btn primary big">Next round</button>
+  </div>
+</section>
+
+<!-- FINAL -->
+<section id="final" class="screen">
+  <div class="final-wrap">
+    <div class="final-head">
+      <span class="label">Final score</span>
+      <b id="finalScore" class="final-score">0</b>
+      <span id="finalBest" class="best"></span>
+    </div>
+    <div id="finalMap"></div>
+    <ol id="finalList" class="final-list"></ol>
+    <div class="final-actions">
+      <button id="againBtn" class="btn primary big">Play again</button>
+      <button id="menuBtn" class="btn ghost big">Menu</button>
+    </div>
+  </div>
+</section>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="config.js"></script>
+<script src="locations.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

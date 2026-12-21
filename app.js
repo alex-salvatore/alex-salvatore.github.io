@@ -70,16 +70,58 @@
     const base = 70 * Math.pow(0.82, level - 1);            // level 1 ≈ 70 s, level 10 ≈ 12 s
     return base * (0.7 + hard * 0.6) * (0.8 + Math.random() * 0.4);
   }
-  function botGuessFor(actual, level, hard) {
-    const base = 4000 * Math.pow(0.68, level - 1);          // level 1 ≈ 4,000 km off, level 10 ≈ 125 km
-    const luck = Math.exp((Math.random() * 2 - 1) * 0.9);   // some good rounds, some bad
-    const km = Math.min(15000, base * (0.5 + hard * 1.2) * luck);
-    const R = 6371, d = km / R, br = Math.random() * 2 * Math.PI, toR = Math.PI / 180;
+  // Rushed guesses are worse: if the bot locks in before it was ready (you guessed fast and it only got
+  // 15 seconds, or the round clock ran out), its error grows. Fully rushed ≈ 3.5x farther off.
+  function rushFactor(usedSec, wantedSec) {
+    const ready = Math.min(1, Math.max(0, usedSec / Math.max(1, wantedSec)));
+    return 1 + 2.5 * Math.pow(1 - ready, 1.5);
+  }
+  // Land map (land.js): the bot never guesses in the ocean.
+  let landGrid = null;
+  function isLand(lat, lng) {
+    const L = window.SG_LAND;
+    if (!L) return true; // map didn't load: don't block the bot
+    if (!landGrid) {
+      landGrid = new Uint8Array(L.w * L.h);
+      const bytes = Uint8Array.from(atob(L.d), (c) => c.charCodeAt(0));
+      let p = 0, cell = 0;
+      for (let row = 0; row < L.h; row++) {
+        let col = 0, land = 0;
+        while (col < L.w) {
+          let n = 0, shift = 0, b;
+          do { b = bytes[p++]; n |= (b & 127) << shift; shift += 7; } while (b & 128);
+          if (land) landGrid.fill(1, cell + col, cell + col + n);
+          col += n; land ^= 1;
+        }
+        cell += L.w;
+      }
+    }
+    const row = Math.min(L.h - 1, Math.max(0, Math.floor((90 - lat) / L.res)));
+    const col = Math.min(L.w - 1, Math.max(0, Math.floor((lng + 180) / L.res)));
+    return landGrid[row * L.w + col] === 1;
+  }
+  function pointFrom(actual, km, br) {
+    const R = 6371, d = km / R, toR = Math.PI / 180;
     const la1 = actual.lat * toR, lo1 = actual.lng * toR;
     const la2 = Math.asin(Math.sin(la1) * Math.cos(d) + Math.cos(la1) * Math.sin(d) * Math.cos(br));
     const lo2 = lo1 + Math.atan2(Math.sin(br) * Math.sin(d) * Math.cos(la1), Math.cos(d) - Math.sin(la1) * Math.sin(la2));
     let lng = lo2 / toR; lng = ((lng + 540) % 360) - 180;
     return { lat: Math.max(-85, Math.min(85, la2 / toR)), lng };
+  }
+  function botGuessFor(actual, level, hard, rush = 1) {
+    const base = 4000 * Math.pow(0.68, level - 1);          // level 1 ≈ 4,000 km off, level 10 ≈ 125 km
+    const luck = Math.exp((Math.random() * 2 - 1) * 0.9);   // some good rounds, some bad
+    let km = Math.min(15000, base * (0.5 + hard * 1.2) * luck * rush);
+    // Same distance, different directions until one lands on land; if none do, edge a bit closer and retry.
+    for (let tries = 0; tries < 40; tries++) {
+      const start = Math.random() * 2 * Math.PI;
+      for (let k = 0; k < 24; k++) {
+        const p = pointFrom(actual, km, start + (k * 2 * Math.PI) / 24 + (Math.random() - 0.5) * 0.2);
+        if (isLand(p.lat, p.lng)) return p;
+      }
+      km *= 0.85;
+    }
+    return pointFrom(actual, Math.min(km, 5), Math.random() * 2 * Math.PI); // practically on top of the spot
   }
 
   // ---------- maps ----------
@@ -291,17 +333,21 @@
   }
   function startBot() {
     clearTimeout(botTimer);
-    bot = { guessed: false, guess: null, hard: hardnessFor(current.area), dueAt: 0 };
+    bot = { guessed: false, guess: null, hard: hardnessFor(current.area), dueAt: 0, startAt: Date.now(), wanted: 0 };
     let delay = botDelaySeconds(botLevel, bot.hard);
+    bot.wanted = delay; // how long it would like to look around
     if (seconds) delay = Math.min(delay, seconds - 3); // the bot always guesses before time runs out
     bot.dueAt = Date.now() + delay * 1000;
     botTimer = setTimeout(botLocks, delay * 1000);
     setBotStatus(`Bot (level ${botLevel}) is looking around…`);
   }
+  function botGuess() {
+    return botGuessFor(current.pos, botLevel, bot.hard, rushFactor((Date.now() - bot.startAt) / 1000, bot.wanted));
+  }
   function botLocks() {
     if (bot.guessed || roundDone) return;
     bot.guessed = true;
-    bot.guess = botGuessFor(current.pos, botLevel, bot.hard);
+    bot.guess = botGuess();
     if (playerLocked) { finishRound(); return; }
     setBotStatus(`Bot guessed! You have ${VS_SECONDS} seconds`, true);
     countdown(VS_SECONDS);
@@ -376,7 +422,7 @@
       return;
     }
     if (!playerLocked) { playerLocked = true; playerGuess = guessPos; } // a placed pin still counts
-    if (mode === "versus" && !bot.guessed) { bot.guessed = true; bot.guess = botGuessFor(current.pos, botLevel, bot.hard); }
+    if (mode === "versus" && !bot.guessed) { bot.guessed = true; bot.guess = botGuess(); }
     finishRound();
   }
   function finishRound() {
@@ -503,7 +549,7 @@
     $("gmNote").textContent = lobby ? (window.SGO && window.SGO.isHost() ? "Everyone goes back to the main menu." : "You'll leave this lobby.") : "This game won't count toward your stats.";
     // Solo and bot games pause: freeze the clock and the bot.
     if (!lobby && current && !roundDone && !paused) {
-      paused = { left: endsAt === Infinity ? Infinity : Math.max(0, endsAt - Date.now()), bot: mode === "versus" && !bot.guessed ? Math.max(0, bot.dueAt - Date.now()) : null };
+      paused = { at: Date.now(), left: endsAt === Infinity ? Infinity : Math.max(0, endsAt - Date.now()), bot: mode === "versus" && !bot.guessed ? Math.max(0, bot.dueAt - Date.now()) : null };
       clearInterval(timerId); clearTimeout(botTimer);
     }
     $("gameMenu").classList.add("show");
@@ -516,7 +562,7 @@
       if (current && !roundDone) {
         endsAt = p.left === Infinity ? Infinity : Date.now() + p.left;
         tick(); timerId = setInterval(tick, 250);
-        if (p.bot !== null && !bot.guessed) { bot.dueAt = Date.now() + p.bot; botTimer = setTimeout(botLocks, p.bot); }
+        if (p.bot !== null && !bot.guessed) { bot.startAt += Date.now() - p.at; bot.dueAt = Date.now() + p.bot; botTimer = setTimeout(botLocks, p.bot); }
       }
     }
   }
@@ -672,6 +718,6 @@
 
   // expose for tests
   window.SG = { celebrate, show, fmt, distText, distanceKm, scoreFor, loadLibs, findPanorama, lobby: lobbyApi, refreshStart, isDemo: DEMO };
-  window.__sg = { distanceKm, scoreFor, botGuessFor, botDelaySeconds, state: () => ({ mode, botLevel, total, botTotal, round, bot, playerLocked, roundDone, endsAt }) };
+  window.__sg = { distanceKm, scoreFor, botGuessFor, rushFactor, isLand, botDelaySeconds, state: () => ({ mode, botLevel, total, botTotal, round, bot, playerLocked, roundDone, endsAt }) };
   refreshStart();
 })();

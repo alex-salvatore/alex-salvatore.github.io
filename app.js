@@ -235,6 +235,7 @@
   let mode = "solo", levelChoice = 5, botLevel = 5, botTotal = 0;
   let roundDone = false, playerLocked = false, playerGuess = null;
   let bot = { guessed: false, guess: null, dueAt: 0, hard: 0.5 }, botTimer = null;
+  let session = 0, paused = null; // session changes when you leave a game, so late async steps stop
 
   function setMapOpen(open) {
     $("mapWrap").classList.toggle("open", open);
@@ -318,13 +319,17 @@
     clearTimeout(botTimer);
     setBotStatus("");
     $("loading").classList.add("show");
+    const mySession = session;
     try {
       await loadLibs();
       ensureGuessMap();
       resetGuess();
-      current = await findPanorama(history.map((h) => h.actual));
+      const found = await findPanorama(history.map((h) => h.actual));
+      if (mySession !== session) { busy = false; return; } // left the game while loading
+      current = found;
       showPanorama(current.id);
       await wait(DEMO ? 100 : 600);
+      if (mySession !== session) { busy = false; return; }
       $("loading").classList.remove("show");
       roundDone = false; playerLocked = false; playerGuess = null;
       $("waitBot").classList.remove("show");
@@ -353,7 +358,8 @@
     const deadline = Date.now() + VS_SECONDS * 1000;
     countdown(VS_SECONDS);
     clearTimeout(botTimer);
-    botTimer = setTimeout(botLocks, Math.max(0, Math.min(bot.dueAt, deadline) - Date.now()));
+    bot.dueAt = Math.min(bot.dueAt, deadline);
+    botTimer = setTimeout(botLocks, Math.max(0, bot.dueAt - Date.now()));
   }
   function lockAndWait(text) {
     setMapOpen(false);
@@ -486,7 +492,44 @@
     nextRound();
   }
 
+  // ---------- in-game menu (gear button) ----------
+  function openGameMenu() {
+    const lobby = mode === "lobby";
+    const inRound = current && !roundDone;
+    $("gmTitle").textContent = lobby || !inRound ? "Game menu" : "Paused";
+    $("gmText").textContent = lobby ? "The game keeps going for everyone while this is open." : inRound ? "Your timer is paused." : "Want to stop here?";
+    $("gmQuit").textContent = lobby ? (window.SGO && window.SGO.isHost() ? "End game for everyone" : "Leave game") : "Back to main menu";
+    $("gmNote").textContent = lobby ? (window.SGO && window.SGO.isHost() ? "Everyone goes back to the main menu." : "You'll leave this lobby.") : "This game won't count toward your stats.";
+    // Solo and bot games pause: freeze the clock and the bot.
+    if (!lobby && current && !roundDone && !paused) {
+      paused = { left: endsAt === Infinity ? Infinity : Math.max(0, endsAt - Date.now()), bot: mode === "versus" && !bot.guessed ? Math.max(0, bot.dueAt - Date.now()) : null };
+      clearInterval(timerId); clearTimeout(botTimer);
+    }
+    $("gameMenu").classList.add("show");
+    $("gmResume").focus();
+  }
+  function closeGameMenu() {
+    $("gameMenu").classList.remove("show");
+    if (paused) {
+      const p = paused; paused = null;
+      if (current && !roundDone) {
+        endsAt = p.left === Infinity ? Infinity : Date.now() + p.left;
+        tick(); timerId = setInterval(tick, 250);
+        if (p.bot !== null && !bot.guessed) { bot.dueAt = Date.now() + p.bot; botTimer = setTimeout(botLocks, p.bot); }
+      }
+    }
+  }
+  function quitGame() {
+    $("gameMenu").classList.remove("show");
+    paused = null;
+    if (mode === "lobby" && window.SGO) window.SGO.leave(); // also drops you from the lobby
+    current = null; roundDone = true;
+    refreshStart();
+  }
+
   function refreshStart() {
+    session++;
+    $("gameMenu").classList.remove("show");
     $("timeLabel").textContent = seconds ? clock(seconds) : "no timer";
     const best = Number(store.get("sg_best", 0));
     $("bestLine").textContent = best ? `Best: ${fmt(best)}` : "";
@@ -520,6 +563,12 @@
     if (changed && libsReady && !DEMO) { location.reload(); return; } // a new key needs a fresh Google load
     refreshStart();
   });
+  $("gameMenuBtn").addEventListener("click", openGameMenu);
+  $("resultMenuBtn").addEventListener("click", openGameMenu);
+  $("gmResume").addEventListener("click", closeGameMenu);
+  $("gmQuit").addEventListener("click", quitGame);
+  $("gameMenu").addEventListener("click", (e) => { if (e.target === $("gameMenu")) closeGameMenu(); });
+  addEventListener("keydown", (e) => { if (e.key === "Escape" && $("gameMenu").classList.contains("show")) closeGameMenu(); });
   $("mapCover").addEventListener("click", () => setMapOpen(true));
   $("mapClose").addEventListener("click", () => setMapOpen(false));
   $("guessBtn").addEventListener("click", () => {

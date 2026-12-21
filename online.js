@@ -493,5 +493,5 @@
     }
   }
 
-  window.SGO = { recordGame, submitGuess, timeUp, hostNext, playAgain, leave, refreshChip };
+  window.SGO = { recordGame, submitGuess, timeUp, hostNext, playAgain, leave, refreshChip, isHost: () => !!isHost() };
 })();

@@ -190,3 +190,84 @@ body.versus .solo-only{display:none!important}
 .vs-total{font-size:13px;color:var(--mute);text-align:center}
 .final-winner{font-family:"Space Grotesk",sans-serif;font-size:30px;line-height:1.1;margin-bottom:4px}
 .final-bot{color:#fca5a5;font-weight:600}
+
+/* ---------- online: profiles, leaderboard, lobbies ---------- */
+body:not(.versus):not(.lobby) .bot-status{display:none}
+body.lobby .solo-only,body.lobby .vs-only{display:none!important}
+body:not(.lobby) .lobby-only{display:none!important}
+body:not(.is-host) .host-only{display:none!important}
+body.is-host .guest-only{display:none!important}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.profile-chip{position:absolute;top:calc(12px + var(--sat));right:calc(12px + var(--sar));z-index:2;display:flex;align-items:center;gap:8px;
+  height:44px;padding:0 14px;border-radius:999px;cursor:pointer;color:var(--ink);font-weight:600}
+.profile-chip i{width:10px;height:10px;border-radius:50%;background:var(--mute)}
+.profile-chip.in i{background:var(--green)}
+#start .start-card>.btn.big{width:100%}
+
+#account,#friends{background:radial-gradient(circle at 70% 20%,#163524,transparent 60%),var(--bg);overflow:auto}
+#account.active,#friends.active{display:flex;align-items:center;justify-content:center;
+  padding:calc(16px + var(--sat)) calc(20px + var(--sar)) calc(16px + var(--sab)) calc(20px + var(--sal))}
+#account label{align-self:flex-start;font-size:14px;color:var(--mute);margin-top:4px}
+#account input,.join-row input,.lobby-settings select{width:100%;height:50px;border-radius:12px;border:1px solid var(--line);
+  background:#122019;padding:0 14px;font-size:16px}
+.join-row{display:flex;gap:8px;width:100%}
+.join-row input{flex:1;text-transform:uppercase;letter-spacing:4px;font-family:"Space Grotesk",sans-serif;font-weight:700;text-align:center}
+.join-row .btn{height:50px}
+
+#profile,#leaderboard,#lobby{overflow:auto;background:var(--bg)}
+.page{max-width:900px;margin:0 auto;display:flex;flex-direction:column;gap:14px;
+  padding:calc(14px + var(--sat)) calc(16px + var(--sar)) calc(18px + var(--sab)) calc(16px + var(--sal))}
+.page-head{display:grid;grid-template-columns:44px minmax(0,1fr) auto;align-items:center;gap:10px}
+.page-head h2{text-align:center;font-size:24px}
+.icon-btn-inline{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:#122019;color:var(--ink);
+  display:flex;align-items:center;justify-content:center;cursor:pointer}
+.icon-btn-inline svg{width:22px;height:22px}
+.stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.stat-card{border-radius:16px;padding:14px 16px}
+.stat-card h3{margin:0 0 8px;font-family:"Space Grotesk",sans-serif;font-size:18px;color:var(--green)}
+.stat-card dl{margin:0;display:grid;gap:6px}
+.stat-card dl div{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid rgba(255,255,255,.06);padding-bottom:6px}
+.stat-card dt{color:var(--mute);font-size:14px}
+.stat-card dd{margin:0;font-weight:700;font-variant-numeric:tabular-nums}
+.lead-table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.lead-table th{font-size:12px;color:var(--mute);text-align:left;font-weight:600;padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+.lead-table td{padding:10px;border-bottom:1px solid rgba(255,255,255,.06);white-space:nowrap}
+.lead-table tr.me td{color:var(--green);font-weight:700}
+
+.code{font-family:"Space Grotesk",sans-serif;color:var(--green);letter-spacing:2px}
+.count{color:var(--mute);font-weight:600;min-width:44px;text-align:right}
+.lobby-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start}
+@media (max-width:640px){.lobby-grid{grid-template-columns:minmax(0,1fr)}}
+.lobby-col{display:flex;flex-direction:column;gap:12px}
+.share{border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:8px}
+.share code{font-size:14px;color:var(--ink);word-break:break-all;user-select:all}
+.share-btns{display:flex;gap:8px}
+.share-btns .btn{flex:1;height:44px;font-size:15px}
+.lobby-settings{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 12px;align-items:center}
+.lobby-settings label{color:var(--mute);font-size:14px}
+.lobby-settings select{height:44px}
+.player-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.player-list li{display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:12px;background:#122019}
+.player-list i{width:14px;height:14px;border-radius:50%;border:2px solid #fff;flex:none}
+.player-list span{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.player-list em{font-style:normal;font-size:12px;color:var(--mute);border:1px solid var(--line);border-radius:999px;padding:2px 8px}
+
+.lobby-rows{list-style:none;margin:0;padding:0;display:grid;gap:6px;max-height:42vh;overflow:auto}
+.lobby-rows li{display:grid;grid-template-columns:12px minmax(0,1fr) auto auto auto;align-items:center;gap:8px;
+  padding:7px 10px;border-radius:10px;background:rgba(255,255,255,.06);font-size:14px}
+.lobby-rows li.me{outline:2px solid var(--green)}
+.lobby-rows i{width:12px;height:12px;border-radius:50%;border:2px solid #fff}
+.lobby-rows .n{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lobby-rows em{font-style:normal;color:var(--mute);font-size:12px;white-space:nowrap}
+.lobby-rows b{color:var(--green);font-size:13px}
+.lobby-rows strong{font-family:"Space Grotesk",sans-serif;min-width:52px;text-align:right}
+body.lobby .result-card{max-height:calc(100vh - 28px - var(--sat) - var(--sab));overflow:auto}
+@media (orientation:landscape) and (max-height:500px){body.lobby .result-card{width:380px}}
+body:not(.versus):not(.lobby) .final-winner{display:none}
+.final-list li.me{outline:2px solid var(--green)}
+.final-list .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;border:2px solid #fff;vertical-align:middle}
+.btn:disabled{opacity:.7;cursor:default}
+
+.toast{position:fixed;z-index:3000;left:50%;bottom:calc(20px + var(--sab));transform:translate(-50%,20px);opacity:0;pointer-events:none;
+  padding:12px 18px;border-radius:14px;font-weight:600;transition:opacity .2s,transform .2s;max-width:calc(100vw - 32px);text-align:center}
+.toast.show{opacity:1;transform:translate(-50%,0)}

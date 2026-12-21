@@ -9,7 +9,7 @@
     set(k, v) { try { localStorage.setItem(k, v); } catch {} }
   };
 
-  const ROUNDS = cfg.rounds || 5;
+  let ROUNDS = cfg.rounds || 5;
   let apiKey = store.get("sg_key", "") || cfg.googleMapsKey || "";
   let seconds = Number(store.get("sg_secs", cfg.secondsPerRound ?? 120));
 
@@ -45,6 +45,7 @@
   }
   const randIn = (a) => ({ lat: a[1] + Math.random() * (a[2] - a[1]), lng: a[3] + Math.random() * (a[4] - a[3]) });
   const COLORS = { you: "#16a34a", real: "#f59e0b", bot: "#ef4444" };
+  const colorOf = (kind) => COLORS[kind] || kind; // a kind can also be a plain colour (lobby players)
 
   // ---------- versus bot ----------
   // Difficulty 1-10 sets how close the bot guesses and how fast it locks in.
@@ -107,7 +108,7 @@
       return {
         onClick(fn) { map.addListener("click", (e) => fn({ lat: e.latLng.lat(), lng: e.latLng.lng() })); },
         pin(pos, kind, label) {
-          const m = new g.Marker({ map, position: pos, icon: dot(COLORS[kind]), title: label || "", zIndex: kind === "you" ? 2 : 1 });
+          const m = new g.Marker({ map, position: pos, icon: dot(colorOf(kind)), title: label || "", zIndex: kind === "you" ? 2 : 1 });
           items.push(m);
           return { move: (p) => m.setPosition(p), remove: () => { m.setMap(null); } };
         },
@@ -137,7 +138,7 @@
       L.control.attribution({ position: "topleft", prefix: false }).addTo(map);
       L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 18, attribution: "&copy; OpenStreetMap" }).addTo(map);
       const layer = L.layerGroup().addTo(map);
-      const icon = (kind) => L.divIcon({ className: "", html: `<div class="pin" style="background:${COLORS[kind]}"></div>`, iconSize: [22, 22], iconAnchor: [11, 11] });
+      const icon = (kind) => L.divIcon({ className: "", html: `<div class="pin" style="background:${colorOf(kind)}"></div>`, iconSize: [22, 22], iconAnchor: [11, 11] });
       return {
         onClick(fn) { map.on("click", (e) => { const w = e.latlng.wrap(); fn({ lat: w.lat, lng: w.lng }); }); },
         pin(pos, kind) { const m = L.marker(pos, { icon: icon(kind), keyboard: false }).addTo(layer); return { move: (p) => m.setLatLng(p), remove: () => m.remove() }; },
@@ -241,6 +242,19 @@
     setTimeout(fix, 60); setTimeout(fix, 260);
   }
 
+  function ensureGuessMap() {
+    if (guessMap) return;
+    guessMap = Maps().make($("guessMap"), true);
+    guessMap.onClick((p) => {
+      if (!$("mapWrap").classList.contains("open") || playerLocked) return;
+      guessPos = p;
+      if (guessPin) guessPin.move(p); else guessPin = guessMap.pin(p, "you", "Your guess");
+      $("mapWrap").classList.add("pinned");
+      $("guessBtn").disabled = false;
+      $("guessBtn").textContent = "Guess";
+    });
+  }
+
   function resetGuess() {
     if (guessPin) { guessPin.remove(); guessPin = null; }
     guessPos = null;
@@ -306,18 +320,7 @@
     $("loading").classList.add("show");
     try {
       await loadLibs();
-      if (!guessMap) {
-        guessMap = Maps().make($("guessMap"), true);
-        guessMap.onClick((p) => {
-          if (!$("mapWrap").classList.contains("open")) return;
-          guessPos = p;
-          if (playerLocked) return;
-          if (guessPin) guessPin.move(p); else guessPin = guessMap.pin(p, "you", "Your guess");
-          $("mapWrap").classList.add("pinned");
-          $("guessBtn").disabled = false;
-          $("guessBtn").textContent = "Guess";
-        });
-      }
+      ensureGuessMap();
       resetGuess();
       current = await findPanorama(history.map((h) => h.actual));
       showPanorama(current.id);
@@ -343,19 +346,29 @@
     if (!current || busy || roundDone || playerLocked) return;
     playerLocked = true;
     playerGuess = guessPos;
+    if (mode === "lobby") { lockAndWait("Guess locked in. Waiting for the others…"); window.SGO.submitGuess(round, guessPos); return; }
     if (mode !== "versus" || bot.guessed) { finishRound(); return; }
     // You guessed first: the bot now has 15 seconds.
-    setMapOpen(false);
-    $("mapWrap").classList.add("locked");
-    $("waitBot").classList.add("show");
+    lockAndWait("Guess locked in. Waiting for the bot…");
     const deadline = Date.now() + VS_SECONDS * 1000;
     countdown(VS_SECONDS);
     clearTimeout(botTimer);
     botTimer = setTimeout(botLocks, Math.max(0, Math.min(bot.dueAt, deadline) - Date.now()));
   }
+  function lockAndWait(text) {
+    setMapOpen(false);
+    $("mapWrap").classList.add("locked");
+    $("waitBot").textContent = text;
+    $("waitBot").classList.add("show");
+  }
   // Round clock ran out.
   function timeUp() {
     if (!current || roundDone) return;
+    if (mode === "lobby") {
+      if (!playerLocked) { playerLocked = true; playerGuess = guessPos; lockAndWait("Time's up! Waiting for results…"); window.SGO.submitGuess(round, guessPos); }
+      window.SGO.timeUp(round);
+      return;
+    }
     if (!playerLocked) { playerLocked = true; playerGuess = guessPos; } // a placed pin still counts
     if (mode === "versus" && !bot.guessed) { bot.guessed = true; bot.guess = botGuessFor(current.pos, botLevel, bot.hard); }
     finishRound();
@@ -385,9 +398,11 @@
     map.pin(h.actual, "real", n ? `Round ${n}` : "Actual spot");
     if (h.guess) { map.pin(h.guess, "you", "Your guess"); map.line(h.guess, h.actual); }
     if (h.bot) { map.pin(h.bot.guess, "bot", "Bot's guess"); map.line(h.bot.guess, h.actual); }
+    if (h.others) h.others.forEach((o) => { if (o.guess) { map.pin(o.guess, o.color, o.name); map.line(o.guess, o.actual || h.actual); } });
   }
   function fitTo(map, list, card) {
-    const pts = list.flatMap((x) => [x.actual, ...(x.guess ? [x.guess] : []), ...(x.bot ? [x.bot.guess] : [])]);
+    const pts = list.flatMap((x) => [x.actual, ...(x.guess ? [x.guess] : []), ...(x.bot ? [x.bot.guess] : []),
+      ...(x.others ? x.others.filter((o) => o.guess).map((o) => o.guess) : [])]);
     const pad = { top: 70, left: 50, right: 50, bottom: 50 };
     if (card) { // keep pins clear of the result card
       const r = card.getBoundingClientRect();
@@ -417,6 +432,7 @@
       document.querySelector(".vs-row.bot").classList.toggle("win", h.bot.pts > h.pts);
       $("vsTotal").textContent = `Total: You ${fmt(total)} · Bot ${fmt(botTotal)}`;
     }
+    $("nextBtn").disabled = false;
     $("nextBtn").textContent = round >= ROUNDS ? "See final score" : "Next round";
     $("nextBtn").focus({ preventScroll: true });
   }
@@ -439,23 +455,34 @@
       $("finalList").innerHTML = history.map((h, i) =>
         `<li><b>Round ${i + 1}</b><span>${distText(h.km)}</span><b>${fmt(h.pts)}</b></li>`).join("");
     }
+    drawFinalMap(history);
+    if (window.SGO) window.SGO.recordGame(mode, history, { total, botTotal, botLevel });
+  }
+  function drawFinalMap(list, extra) {
     if (!finalMap) finalMap = Maps().make($("finalMap"), false);
     setTimeout(() => {
       finalMap.resize();
       finalMap.clear();
-      history.forEach((h, i) => drawPair(finalMap, h, i + 1));
-      fitTo(finalMap, history);
+      list.forEach((h, i) => drawPair(finalMap, h, i + 1));
+      if (extra) extra(finalMap);
+      fitTo(finalMap, list);
     }, 50);
   }
 
+  function setModeClass(m) {
+    document.body.classList.toggle("versus", m === "versus");
+    document.body.classList.toggle("lobby", m === "lobby");
+  }
   function newGame(m = mode) {
     if (!apiKey && !DEMO) { $("keyError").textContent = ""; show("setup"); return; }
     mode = m;
+    ROUNDS = cfg.rounds || 5;
     botLevel = levelChoice === "random" ? 1 + Math.floor(Math.random() * 10) : levelChoice;
-    document.body.classList.toggle("versus", mode === "versus");
+    setModeClass(mode);
     $("scoreName").textContent = mode === "versus" ? "You" : "Score";
     $("botName").textContent = `Bot ${botLevel}`;
     round = 0; total = 0; botTotal = 0; history = []; current = null; busy = false;
+    $("againBtn").textContent = "Play again";
     nextRound();
   }
 
@@ -463,21 +490,22 @@
     $("timeLabel").textContent = seconds ? clock(seconds) : "no timer";
     const best = Number(store.get("sg_best", 0));
     $("bestLine").textContent = best ? `Best: ${fmt(best)}` : "";
-    document.body.classList.remove("versus");
+    setModeClass("solo");
     clearTimeout(botTimer); clearInterval(timerId);
+    if (window.SGO) window.SGO.refreshChip();
     show("start");
   }
 
   // ---------- wiring ----------
   $("playBtn").addEventListener("click", () => newGame("solo"));
-  $("againBtn").addEventListener("click", () => newGame());
+  $("againBtn").addEventListener("click", () => (mode === "lobby" ? window.SGO.playAgain() : newGame()));
   $("versusBtn").addEventListener("click", () => show("versus"));
   $("versusBack").addEventListener("click", refreshStart);
   document.querySelectorAll(".lvl").forEach((b) => b.addEventListener("click", () => {
     levelChoice = Number(b.dataset.lvl); newGame("versus");
   }));
   $("levelRandom").addEventListener("click", () => { levelChoice = "random"; newGame("versus"); });
-  $("menuBtn").addEventListener("click", refreshStart);
+  $("menuBtn").addEventListener("click", () => { if (mode === "lobby") window.SGO.leave(); refreshStart(); });
   $("settingsBtn").addEventListener("click", () => {
     $("keyInput").value = apiKey; $("timeInput").value = String(seconds); $("keyError").textContent = ""; show("setup");
   });
@@ -501,7 +529,10 @@
   $("homeBtn").addEventListener("click", () => {
     if (pano && current) { pano.setPano(current.id); }
   });
-  $("nextBtn").addEventListener("click", () => (round >= ROUNDS ? showFinal() : nextRound()));
+  $("nextBtn").addEventListener("click", () => {
+    if (mode === "lobby") { window.SGO.hostNext(); return; }
+    round >= ROUNDS ? showFinal() : nextRound();
+  });
   addEventListener("resize", () => { [guessMap, resultMap, finalMap].forEach((m) => m && m.resize()); });
 
   // iPhone Home Screen icon: iOS needs a PNG, so draw the SVG icon to one.
@@ -517,7 +548,69 @@
     img.src = "icon.svg";
   })();
 
+  // ---------- lobby (multiplayer) hooks, driven by online.js ----------
+  const lobbyApi = {
+    async startRound(r, total_, loc, endMs, roundsTotal) {
+      mode = "lobby"; setModeClass("lobby");
+      ROUNDS = roundsTotal; round = r; total = total_;
+      clearInterval(timerId); clearTimeout(botTimer);
+      show("game");
+      $("roundLabel").textContent = `${round} / ${ROUNDS}`;
+      $("scoreName").textContent = "You";
+      $("scoreLabel").textContent = fmt(total);
+      $("waitBot").classList.remove("show");
+      $("loading").classList.add("show");
+      try { await loadLibs(); } catch (e) { keyProblem("Couldn't load Google Maps. Check your internet connection."); return; }
+      ensureGuessMap();
+      resetGuess();
+      current = { id: loc.pano, pos: { lat: loc.lat, lng: loc.lng } };
+      showPanorama(current.id);
+      roundDone = false; playerLocked = false; playerGuess = null;
+      $("loading").classList.remove("show");
+      endsAt = endMs || Infinity;
+      tick();
+      timerId = setInterval(tick, 250);
+    },
+    setEnd(endMs) { endsAt = endMs || Infinity; tick(); },
+    setStatus(text, done) { setBotStatus(text, done); },
+    alreadyGuessed() { return playerLocked; },
+    // rows: [{name,color,guess,km,pts,total,me}], sorted by total
+    showResults(r, roundsTotal, actual, rows, isHost) {
+      roundDone = true; clearInterval(timerId);
+      $("waitBot").classList.remove("show");
+      current = null;
+      const h = { actual, others: rows.map((x) => ({ guess: x.guess, color: x.color, name: x.name })) };
+      show("result");
+      if (!resultMap) resultMap = Maps().make($("resultMap"), false);
+      resultMap.resize(); resultMap.clear();
+      drawPair(resultMap, h);
+      fitTo(resultMap, [h], document.querySelector(".result-card"));
+      const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+      $("lobbyRows").innerHTML = rows.map((x, i) => `<li class="${x.me ? "me" : ""}"><i style="background:${x.color}"></i><span class="n">${i + 1}. ${esc(x.name)}</span><em>${x.guess ? distText(x.km) : "No guess"}</em><b>+${fmt(x.pts)}</b><strong>${fmt(x.total)}</strong></li>`).join("");
+      const last = r >= roundsTotal;
+      $("nextBtn").disabled = !isHost;
+      $("nextBtn").textContent = isHost ? (last ? "See final standings" : "Next round") : "Waiting for host…";
+    },
+    // standings: [{name,color,total,me,uid}], rounds: [{actual, others:[{guess,color,name}]}]
+    showFinal(standings, roundsList, isHost) {
+      show("final");
+      const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+      const top = standings[0];
+      const me = standings.find((x) => x.me);
+      const winners = standings.filter((x) => x.total === top.total);
+      $("finalWinner").textContent = winners.length > 1 ? "It's a tie!" : top.me ? "You win!" : `${top.name} wins!`;
+      $("finalLabel").textContent = "Your score";
+      $("finalScore").textContent = fmt(me ? me.total : 0);
+      $("finalBot").textContent = "";
+      $("finalList").innerHTML = standings.map((x, i) => `<li class="${x.me ? "me" : ""}"><b><i class="dot" style="background:${x.color}"></i>${i + 1}. ${esc(x.name)}</b><span></span><b>${fmt(x.total)}</b></li>`).join("");
+      $("againBtn").textContent = isHost ? "Play again" : "Back to lobby";
+      drawFinalMap(roundsList);
+    },
+    exit() { clearInterval(timerId); current = null; $("againBtn").textContent = "Play again"; refreshStart(); }
+  };
+
   // expose for tests
+  window.SG = { show, fmt, distText, distanceKm, scoreFor, loadLibs, findPanorama, lobby: lobbyApi, refreshStart, isDemo: DEMO };
   window.__sg = { distanceKm, scoreFor, botGuessFor, botDelaySeconds, state: () => ({ mode, botLevel, total, botTotal, round, bot, playerLocked, roundDone, endsAt }) };
   refreshStart();
 })();

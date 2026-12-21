@@ -1,29 +1,29 @@
 # Sals Guesser
 
-A personal GeoGuessr-style game: you're dropped somewhere on Google Street View, you can look around and move, then you pin your guess on the map. The closer you are, the more points you get (up to 5,000 a round, 5 rounds).
+A personal GeoGuessr-style game on Google Street View: Solo, Versus a bot (levels 1–10), and Play with friends (lobbies of up to 10 players), with profiles, stats and a leaderboard.
 
 Play: https://alex-salvatore.github.io/
 
-## Google API key (one-time setup)
+## How it's built
 
-1. Go to https://console.cloud.google.com/ and create a project (e.g. "Sals Guesser").
-2. Set up billing for the project (a card is required, but personal use stays inside the free monthly allowance).
-3. Turn on **Maps JavaScript API** (APIs & Services → Library).
-4. Create an API key (APIs & Services → Credentials → Create credentials → API key), then edit it:
-   - **Application restrictions:** Websites → add `https://alex-salvatore.github.io/*`
-   - **API restrictions:** Restrict key → Maps JavaScript API
-5. Safety cap: Google Maps Platform → Quotas → Maps JavaScript API → lower the per-day limits (e.g. 150 a day) so usage can't pass the free allowance. Also add a budget alert under Billing → Budgets & alerts.
-6. Open the game, tap **Settings**, paste the key, tap **Save**. (Or put it in `config.js`.)
+- Static site on GitHub Pages: `index.html`, `style.css`, `app.js` (game engine), `online.js` (profiles, stats, lobbies), `locations.js`, `config.js`.
+- Google Maps JavaScript API for Street View and the maps. The key in `config.js` is locked to `https://alex-salvatore.github.io/*` and to the Maps JavaScript API only.
+- Firebase project `sals-guesser-online` on the free Spark plan (no billing account): username/password sign-in and a Firestore database. Usernames are stored as `<name>@players.sals-guesser.app` sign-in emails.
 
-## Cost notes
+## Data
 
-- Street View is billed per panorama *object* created. The game creates one per session and reuses it, and moving around inside it is free.
-- Finding random Street View spots (StreetViewService) is free.
-- The guess and result maps are Google Maps (Dynamic Maps: 10,000 free loads a month). Each map is created once per session and reused.
-- `?demo=1` swaps in a free OpenStreetMap map so the game can be tested without a key.
+- `users/{uid}`: name and stats (`stats.lobby`, `stats.bot`, `stats.solo`: games, wins, rounds, guessed, points, km, best).
+- `lobbies/{CODE}`: host, players (max 10), settings, status (`waiting` → `playing` → `results` → … → `done`), locations, round timing.
+- `lobbies/{CODE}/guesses/{game}_{round}_{uid}`: each player's guess and points.
+- Security rules: signed-in only; you can only edit your own profile and submit your own guesses; players can only add or remove themselves while a lobby is waiting.
 
-## Files
+## Lobby rules
 
-`index.html`, `style.css`, `app.js` (game), `locations.js` (areas with coverage), `config.js` (optional key and settings), `manifest.webmanifest` + `icon.svg` (Home Screen app).
+The host creates a lobby and shares the link (`#lobby-CODE`). Everyone sees the same places. When the first player guesses, everyone else has 15 seconds. Most points after all rounds wins, and wins and accuracy are saved to each profile.
+
+## Cost
+
+- Firebase Spark plan: free, no card. Free daily limits (20K writes, 50K reads) cover dozens of 10-player games a day.
+- Google Maps: each player session uses 1 Street View panorama and up to 3 map loads from the free monthly allowance.
 
 Test without Google: add `?demo=1` to the address.

@@ -16,12 +16,13 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 
 <!-- START -->
 <section id="start" class="screen active">
+  <button id="profileChip" class="profile-chip glass" aria-label="Your profile"><i></i><span id="profileChipName">Sign in</span></button>
   <div class="start-card">
     <svg class="globe" viewBox="0 0 120 120" aria-hidden="true">
       <circle cx="60" cy="60" r="52" fill="none" stroke="currentColor" stroke-width="3"/>
@@ -32,9 +33,10 @@
     </svg>
     <h1>Sals <span>Guesser</span></h1>
     <p class="sub">5 rounds · <span id="timeLabel">2:00</span> each · up to 25,000 points</p>
+    <button id="friendsBtn" class="btn primary big">Play with friends</button>
     <div class="modes">
-      <button id="playBtn" class="btn primary big">Solo</button>
-      <button id="versusBtn" class="btn ghost big">Versus</button>
+      <button id="playBtn" class="btn ghost big">Solo</button>
+      <button id="versusBtn" class="btn ghost big">Versus bot</button>
     </div>
     <p id="bestLine" class="best"></p>
     <button id="settingsBtn" class="link">Settings</button>
@@ -60,6 +62,100 @@
     </div>
     <button id="levelRandom" class="btn primary big">Random level</button>
     <button id="versusBack" class="link">Back</button>
+  </div>
+</section>
+
+<!-- ACCOUNT: SIGN IN / SIGN UP -->
+<section id="account" class="screen">
+  <form id="accountForm" class="start-card" autocomplete="on">
+    <h2 id="accountTitle">Sign in</h2>
+    <p class="sub" id="accountSub">Your profile keeps your wins and accuracy.</p>
+    <label for="accUser">Username</label>
+    <input id="accUser" name="username" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="16" placeholder="e.g. sal">
+    <label for="accPass">Password</label>
+    <input id="accPass" name="password" type="password" autocomplete="current-password" minlength="6" placeholder="At least 6 characters">
+    <p id="accError" class="error" role="alert"></p>
+    <button id="accSubmit" class="btn primary big" type="submit">Sign in</button>
+    <button id="accSwitch" class="link" type="button">New here? Create a profile</button>
+    <button id="accBack" class="link" type="button">Back</button>
+  </form>
+</section>
+
+<!-- PROFILE -->
+<section id="profile" class="screen">
+  <div class="page">
+    <div class="page-head">
+      <button id="profBack" class="icon-btn-inline" aria-label="Back to menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+      <h2 id="profName">Profile</h2>
+      <button id="signOutBtn" class="link">Sign out</button>
+    </div>
+    <div id="profStats" class="stat-grid"></div>
+    <button id="leaderBtn" class="btn ghost big">Leaderboard</button>
+  </div>
+</section>
+
+<!-- LEADERBOARD -->
+<section id="leaderboard" class="screen">
+  <div class="page">
+    <div class="page-head">
+      <button id="leadBack" class="icon-btn-inline" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+      <h2>Leaderboard</h2>
+      <span></span>
+    </div>
+    <p class="sub">Ranked by wins in games with friends.</p>
+    <div class="scroll"><table class="lead-table">
+      <thead><tr><th>#</th><th>Player</th><th>Wins</th><th>Games</th><th>Win rate</th><th>Avg points</th><th>Avg distance</th></tr></thead>
+      <tbody id="leadRows"><tr><td colspan="7">Loading…</td></tr></tbody>
+    </table></div>
+  </div>
+</section>
+
+<!-- FRIENDS: CREATE OR JOIN -->
+<section id="friends" class="screen">
+  <div class="start-card">
+    <h2>Play with friends</h2>
+    <p class="sub">Up to 10 players. Create a lobby and send the link, or join with a code.</p>
+    <button id="createLobbyBtn" class="btn primary big">Create lobby</button>
+    <form id="joinForm" class="join-row">
+      <label for="joinCode" class="sr">Lobby code</label>
+      <input id="joinCode" maxlength="4" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="CODE">
+      <button class="btn ghost" type="submit">Join</button>
+    </form>
+    <p id="friendsError" class="error" role="alert"></p>
+    <button id="friendsBack" class="link">Back</button>
+  </div>
+</section>
+
+<!-- LOBBY WAITING ROOM -->
+<section id="lobby" class="screen">
+  <div class="page">
+    <div class="page-head">
+      <button id="lobbyLeave" class="icon-btn-inline" aria-label="Leave lobby"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+      <h2>Lobby <span id="lobbyCode" class="code"></span></h2>
+      <span id="lobbyCount" class="count"></span>
+    </div>
+    <div class="lobby-grid">
+      <div class="lobby-col">
+        <div class="share glass">
+          <span class="label">Send this link to friends</span>
+          <code id="lobbyLink"></code>
+          <div class="share-btns">
+            <button id="copyLink" class="btn ghost">Copy link</button>
+            <button id="shareLink" class="btn ghost">Share</button>
+          </div>
+        </div>
+        <div class="host-only lobby-settings">
+          <label for="lobbyRounds">Rounds</label>
+          <select id="lobbyRounds"><option value="3">3</option><option value="5" selected>5</option><option value="10">10</option></select>
+          <label for="lobbySecs">Time per round</label>
+          <select id="lobbySecs"><option value="60">1:00</option><option value="120" selected>2:00</option><option value="180">3:00</option><option value="0">No timer</option></select>
+        </div>
+        <p class="sub guest-only" id="lobbyWaitText">Waiting for the host to start…</p>
+      </div>
+      <ol id="lobbyPlayers" class="player-list"></ol>
+    </div>
+    <p id="lobbyError" class="error" role="alert"></p>
+    <button id="startLobbyBtn" class="btn primary big host-only">Start game</button>
   </div>
 </section>
 
@@ -96,7 +192,7 @@
   </header>
 
   <div id="timer" class="timer glass">2:00</div>
-  <div id="botStatus" class="bot-status glass vs-only" role="status"></div>
+  <div id="botStatus" class="bot-status glass" role="status"></div>
   <div id="waitBot" class="wait-bot glass" role="status">Guess locked in. Waiting for the bot…</div>
 
   <button id="homeBtn" class="icon-btn glass" aria-label="Return to start point">
@@ -127,6 +223,7 @@
       <div class="vs-row bot"><i></i><span id="vsBotName">Bot</span><em id="vsBotDist">—</em><b id="vsBotPts">0</b></div>
       <div class="vs-total" id="vsTotal"></div>
     </div>
+    <ol id="lobbyRows" class="lobby-rows lobby-only"></ol>
     <button id="nextBtn" class="btn primary big">Next round</button>
   </div>
 </section>
@@ -135,7 +232,7 @@
 <section id="final" class="screen">
   <div class="final-wrap">
     <div class="final-head">
-      <b id="finalWinner" class="final-winner vs-only"></b>
+      <b id="finalWinner" class="final-winner"></b>
       <span class="label" id="finalLabel">Final score</span>
       <b id="finalScore" class="final-score">0</b>
       <span id="finalBest" class="best solo-only"></span>
@@ -150,8 +247,12 @@
   </div>
 </section>
 
-<script src="config.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="config.js?v=5"></script>
 <script src="locations.js"></script>
-<script src="app.js?v=4"></script>
+<script src="app.js?v=5"></script>
+<script src="online.js?v=5"></script>
 </body>
 </html>

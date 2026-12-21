@@ -452,6 +452,7 @@
     $("finalBest").textContent = isBest ? "New best score!" : `Best: ${fmt(best)}`;
     if (mode === "versus") {
       $("finalWinner").textContent = total > botTotal ? "You win!" : total < botTotal ? "Bot wins" : "It's a tie";
+      if (total > botTotal) celebrate();
       $("finalLabel").textContent = "Your score";
       $("finalBot").textContent = `Bot (level ${botLevel}): ${fmt(botTotal)}`;
       $("finalList").innerHTML = history.map((h, i) =>
@@ -519,6 +520,16 @@
       }
     }
   }
+  // ---------- win celebration: Alex pops up for 3 seconds ----------
+  let winTimer = null;
+  function celebrate() {
+    const pop = $("winPop");
+    clearTimeout(winTimer);
+    pop.classList.remove("show"); void pop.offsetWidth; // restart the pop-in animation
+    pop.classList.add("show");
+    winTimer = setTimeout(() => pop.classList.remove("show"), 3000);
+  }
+
   function quitGame() {
     $("gameMenu").classList.remove("show");
     paused = null;
@@ -566,6 +577,7 @@
   $("gameMenuBtn").addEventListener("click", openGameMenu);
   $("resultMenuBtn").addEventListener("click", openGameMenu);
   $("gmResume").addEventListener("click", closeGameMenu);
+  $("winPop").addEventListener("click", () => { clearTimeout(winTimer); $("winPop").classList.remove("show"); });
   $("gmQuit").addEventListener("click", quitGame);
   $("gameMenu").addEventListener("click", (e) => { if (e.target === $("gameMenu")) closeGameMenu(); });
   addEventListener("keydown", (e) => { if (e.key === "Escape" && $("gameMenu").classList.contains("show")) closeGameMenu(); });
@@ -659,7 +671,7 @@
   };
 
   // expose for tests
-  window.SG = { show, fmt, distText, distanceKm, scoreFor, loadLibs, findPanorama, lobby: lobbyApi, refreshStart, isDemo: DEMO };
+  window.SG = { celebrate, show, fmt, distText, distanceKm, scoreFor, loadLibs, findPanorama, lobby: lobbyApi, refreshStart, isDemo: DEMO };
   window.__sg = { distanceKm, scoreFor, botGuessFor, botDelaySeconds, state: () => ({ mode, botLevel, total, botTotal, round, bot, playerLocked, roundDone, endsAt }) };
   refreshStart();
 })();

@@ -284,3 +284,20 @@ body:not(.versus):not(.lobby) .final-winner{display:none}
 .gm-card{width:min(360px,100%);border-radius:20px;padding:20px;display:flex;flex-direction:column;gap:10px;text-align:center}
 .gm-card .sub{margin:0 0 4px}
 .gm-note{margin:2px 0 0;font-size:13px;color:var(--mute)}
+
+/* ---------- win celebration ---------- */
+.win-pop{position:fixed;inset:0;z-index:2600;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.6);cursor:pointer;
+  padding:calc(12px + var(--sat)) calc(12px + var(--sar)) calc(12px + var(--sab)) calc(12px + var(--sal))}
+.win-pop.show{display:flex}
+.win-card{display:flex;flex-direction:column;align-items:center;gap:12px;padding:16px;border-radius:22px;background:#0f2219;
+  border:3px solid var(--green);box-shadow:0 0 0 6px rgba(74,222,128,.2),0 20px 60px rgba(0,0,0,.6);max-height:100%;
+  animation:winIn .45s cubic-bezier(.2,1.4,.4,1) both}
+.win-title{margin:0;font-family:"Space Grotesk",sans-serif;font-weight:700;font-size:clamp(22px,5vw,34px);line-height:1.1;
+  color:var(--green);text-align:center;letter-spacing:.5px}
+.win-card img{display:block;width:auto;height:min(52vh,420px);max-width:78vw;object-fit:cover;border-radius:14px;border:2px solid #fff}
+@media (orientation:landscape) and (max-height:500px){
+  .win-card{flex-direction:row;gap:16px;max-width:92vw}
+  .win-title{max-width:260px;text-align:left;font-size:26px}
+  .win-card img{height:calc(100vh - 70px)}
+}
+@keyframes winIn{from{transform:scale(.6) rotate(-4deg);opacity:0}to{transform:none;opacity:1}}

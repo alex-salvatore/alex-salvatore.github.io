@@ -425,7 +425,11 @@
       return { actual, others: gs.map((g) => ({ guess: g.g, color: (lobby.players[g.uid] || {}).color || "#999", name: g.name })) };
     });
     SG.lobby.showFinal(standings, roundsList, isHost());
-    if (first) recordLobbyStats(standings);
+    if (first) {
+      recordLobbyStats(standings);
+      const me = standings.find((s) => s.me);
+      if (me && standings.length > 1 && me.total === standings[0].total) SG.celebrate(); // you won (or tied for first)
+    }
   }
   function recordLobbyStats(standings) {
     const flag = `sg_rec_${code}_${lobby.game}_${lobby.startedAt || ""}`;

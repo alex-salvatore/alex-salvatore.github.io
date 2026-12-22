@@ -10,7 +10,9 @@
   };
 
   let ROUNDS = cfg.rounds || 5;
-  let apiKey = store.get("sg_key", "") || cfg.googleMapsKey || "";
+  // The Maps key lives only in config.js. Older versions saved a copy on the device; remove it so it can't override the real one.
+  try { localStorage.removeItem("sg_key"); } catch {}
+  const apiKey = cfg.googleMapsKey || "";
   let seconds = Number(store.get("sg_secs", cfg.secondsPerRound ?? 120));
 
   // ---------- helpers ----------
@@ -140,7 +142,8 @@
       const g = google.maps;
       const map = new g.Map(el, {
         center: { lat: 20, lng: 0 }, zoom: 1, minZoom: 1,
-        disableDefaultUI: true, zoomControl: interactive, clickableIcons: false,
+        disableDefaultUI: true, zoomControl: false, clickableIcons: false,
+        zoomControlOptions: { position: g.ControlPosition.RIGHT_CENTER },
         gestureHandling: "greedy", keyboardShortcuts: false,
         draggableCursor: interactive ? "crosshair" : null,
         styles: CLEAN_STYLE, backgroundColor: "#aadaff"
@@ -162,6 +165,7 @@
         },
         clear() { items.splice(0).forEach((x) => x.setMap(null)); },
         reset() { map.setCenter({ lat: 20, lng: 0 }); map.setZoom(1); },
+        zoomButtons(on) { map.setOptions({ zoomControl: !!on }); },
         fit(points, pad, maxZoom) {
           if (points.length === 1) { map.setCenter(points[0]); map.setZoom(4); return; }
           const b = new g.LatLngBounds();
@@ -187,6 +191,10 @@
         line(a, b) { L.polyline([a, b], { color: "#1f2937", weight: 2, dashArray: "6 6" }).addTo(layer); },
         clear() { layer.clearLayers(); },
         reset() { map.setView([20, 0], 1); },
+        zoomButtons(on) {
+          if (on && !this._zc) this._zc = L.control.zoom({ position: "topleft" }).addTo(map);
+          if (!on && this._zc) { this._zc.remove(); this._zc = null; }
+        },
         fit(points, pad, maxZoom) {
           const bounds = L.latLngBounds(points.length === 1 ? [points[0], points[0]] : points);
           map.fitBounds(bounds, { paddingTopLeft: [pad.left, pad.top], paddingBottomRight: [pad.right, pad.bottom], maxZoom: points.length === 1 ? 4 : maxZoom });
@@ -213,18 +221,25 @@
     }
     libsReady = new Promise((resolve, reject) => {
       window.__sgGoogleLoaded = resolve;
-      window.gm_authFailure = () => keyProblem("Google rejected this key. Check that the Maps JavaScript API is turned on, billing is set up, and the key allows this website.");
+      window.gm_authFailure = () => loadProblem("Google Maps isn't working right now. Try again later.", null);
       loadScript(`https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&v=weekly&loading=async&callback=__sgGoogleLoaded`)
         .catch(() => { libsReady = null; reject(new Error("load")); });
     });
     return libsReady;
   }
-  function keyProblem(msg) {
+  // ---------- loading errors: keep the game, offer Try again / Main menu ----------
+  let retryFn = null;
+  function loadProblem(msg, retry) {
     clearInterval(timerId);
-    $("keyError").textContent = msg;
-    $("keyInput").value = apiKey;
-    show("setup");
+    retryFn = retry;
+    show("game");
+    $("loading").classList.remove("show");
+    $("loadErrorText").textContent = msg;
+    $("loadRetry").hidden = !retry;
+    $("loadError").classList.add("show");
+    (retry ? $("loadRetry") : $("loadMenu")).focus();
   }
+  function hideLoadProblem() { $("loadError").classList.remove("show"); retryFn = null; }
 
   function findPanorama(avoid) {
     if (DEMO) { const a = pickArea(); return Promise.resolve({ id: "demo", pos: randIn(a), area: a[0] }); }
@@ -281,6 +296,7 @@
 
   function setMapOpen(open) {
     $("mapWrap").classList.toggle("open", open);
+    if (guessMap) guessMap.zoomButtons(open);
     const fix = () => guessMap && guessMap.resize();
     setTimeout(fix, 60); setTimeout(fix, 260);
   }
@@ -365,6 +381,7 @@
     clearTimeout(botTimer);
     setBotStatus("");
     $("loading").classList.add("show");
+    hideLoadProblem();
     const mySession = session;
     try {
       await loadLibs();
@@ -384,11 +401,11 @@
       busy = false;
     } catch (e) {
       busy = false;
-      round--;
-      $("loading").classList.remove("show");
-      keyProblem(e && e.message === "none"
+      round--; // the round and score stay as they were, so Try again carries on
+      if (mySession !== session) return;
+      loadProblem(e && e.message === "none"
         ? "Couldn't find a Street View spot. Check your connection and try again."
-        : "Couldn't load Google Maps. Check your internet connection and API key.");
+        : "Couldn't load Google Maps. Check your internet connection and try again.", () => nextRound());
     }
   }
 
@@ -489,11 +506,17 @@
     $("nextBtn").focus({ preventScroll: true });
   }
 
+  // Best solo score for the current timer: the signed-in player's (from their profile), else this device's.
+  const bestKey = () => `sg_best_${seconds}`;
+  function currentBest() {
+    const p = window.SGO && window.SGO.bestFor(seconds);
+    return p !== null && p !== undefined ? p : Number(store.get(bestKey(), 0));
+  }
   function showFinal() {
     show("final");
-    const best = Number(store.get("sg_best", 0));
+    const best = currentBest();
     const isBest = mode === "solo" && total > best;
-    if (isBest) store.set("sg_best", total);
+    if (isBest) store.set(bestKey(), total);
     $("finalScore").textContent = fmt(total);
     $("finalBest").textContent = isBest ? "New best score!" : `Best: ${fmt(best)}`;
     if (mode === "versus") {
@@ -509,7 +532,7 @@
         `<li><b>Round ${i + 1}</b><span>${distText(h.km)}</span><b>${fmt(h.pts)}</b></li>`).join("");
     }
     drawFinalMap(history);
-    if (window.SGO) window.SGO.recordGame(mode, history, { total, botTotal, botLevel });
+    if (window.SGO) window.SGO.recordGame(mode, history, { total, botTotal, botLevel, seconds });
   }
   function drawFinalMap(list, extra) {
     if (!finalMap) finalMap = Maps().make($("finalMap"), false);
@@ -527,7 +550,7 @@
     document.body.classList.toggle("lobby", m === "lobby");
   }
   function newGame(m = mode) {
-    if (!apiKey && !DEMO) { $("keyError").textContent = ""; show("setup"); return; }
+    if (!apiKey && !DEMO) { loadProblem("Google Maps isn't set up for this game yet.", null); return; }
     mode = m;
     ROUNDS = cfg.rounds || 5;
     botLevel = levelChoice === "random" ? 1 + Math.floor(Math.random() * 10) : levelChoice;
@@ -546,7 +569,11 @@
     $("gmTitle").textContent = lobby || !inRound ? "Game menu" : "Paused";
     $("gmText").textContent = lobby ? "The game keeps going for everyone while this is open." : inRound ? "Your timer is paused." : "Want to stop here?";
     $("gmQuit").textContent = lobby ? (window.SGO && window.SGO.isHost() ? "End game for everyone" : "Leave game") : "Back to main menu";
-    $("gmNote").textContent = lobby ? (window.SGO && window.SGO.isHost() ? "Everyone goes back to the main menu." : "You'll leave this lobby.") : "This game won't count toward your stats.";
+    const host = lobby && window.SGO && window.SGO.isHost();
+    const counts = lobby ? !host && window.SGO && window.SGO.quitCountsAsLoss() : mode === "versus" && history.length > 0;
+    $("gmNote").textContent = host ? "Everyone goes back to the main menu. Nobody takes a loss."
+      : counts ? (lobby ? "You'll leave this lobby. Quitting now counts as a loss." : "Quitting now counts as a loss.")
+      : lobby ? "You'll leave this lobby." : "This game won't count toward your stats.";
     // Solo and bot games pause: freeze the clock and the bot.
     if (!lobby && current && !roundDone && !paused) {
       paused = { at: Date.now(), left: endsAt === Infinity ? Infinity : Math.max(0, endsAt - Date.now()), bot: mode === "versus" && !bot.guessed ? Math.max(0, bot.dueAt - Date.now()) : null };
@@ -579,17 +606,28 @@
   function quitGame() {
     $("gameMenu").classList.remove("show");
     paused = null;
+    // Bot game quit after round 1 was scored: record the rounds played as a loss.
+    if (mode === "versus" && history.length > 0 && window.SGO) window.SGO.recordGame("versus-quit", history, { total, botTotal, botLevel, seconds });
     if (mode === "lobby" && window.SGO) window.SGO.leave(); // also drops you from the lobby
     current = null; roundDone = true;
     refreshStart();
   }
 
+  function showBestLine() {
+    const best = currentBest();
+    const allTime = window.SGO && window.SGO.allTimeBest();
+    const parts = [];
+    if (best) parts.push(`Best (${seconds ? clock(seconds) : "no timer"}): ${fmt(best)}`);
+    if (allTime && allTime > best) parts.push(`All-time best: ${fmt(allTime)}`);
+    $("bestLine").textContent = parts.join(" · ");
+  }
   function refreshStart() {
     session++;
     $("gameMenu").classList.remove("show");
+    $("loading").classList.remove("show");
+    hideLoadProblem();
     $("timeLabel").textContent = seconds ? clock(seconds) : "no timer";
-    const best = Number(store.get("sg_best", 0));
-    $("bestLine").textContent = best ? `Best: ${fmt(best)}` : "";
+    showBestLine();
     setModeClass("solo");
     clearTimeout(botTimer); clearInterval(timerId);
     if (window.SGO) window.SGO.refreshChip();
@@ -606,18 +644,11 @@
   }));
   $("levelRandom").addEventListener("click", () => { levelChoice = "random"; newGame("versus"); });
   $("menuBtn").addEventListener("click", () => { if (mode === "lobby") window.SGO.leave(); refreshStart(); });
-  $("settingsBtn").addEventListener("click", () => {
-    $("keyInput").value = apiKey; $("timeInput").value = String(seconds); $("keyError").textContent = ""; show("setup");
-  });
+  $("settingsBtn").addEventListener("click", () => { $("timeInput").value = String(seconds); show("setup"); });
   $("setupBack").addEventListener("click", refreshStart);
-  $("keyForm").addEventListener("submit", (e) => {
+  $("settingsForm").addEventListener("submit", (e) => {
     e.preventDefault();
-    const k = $("keyInput").value.trim();
-    if (!k && !DEMO) { $("keyError").textContent = "Paste your API key first."; return; }
-    const changed = k !== apiKey;
-    apiKey = k; store.set("sg_key", k);
     seconds = Number($("timeInput").value); store.set("sg_secs", String(seconds));
-    if (changed && libsReady && !DEMO) { location.reload(); return; } // a new key needs a fresh Google load
     refreshStart();
   });
   $("gameMenuBtn").addEventListener("click", openGameMenu);
@@ -625,6 +656,9 @@
   $("gmResume").addEventListener("click", closeGameMenu);
   $("winPop").addEventListener("click", () => { clearTimeout(winTimer); $("winPop").classList.remove("show"); });
   $("gmQuit").addEventListener("click", quitGame);
+  $("loadingQuit").addEventListener("click", quitGame);
+  $("loadMenu").addEventListener("click", () => { hideLoadProblem(); quitGame(); });
+  $("loadRetry").addEventListener("click", () => { const f = retryFn; hideLoadProblem(); if (f) f(); });
   $("gameMenu").addEventListener("click", (e) => { if (e.target === $("gameMenu")) closeGameMenu(); });
   addEventListener("keydown", (e) => { if (e.key === "Escape" && $("gameMenu").classList.contains("show")) closeGameMenu(); });
   $("mapCover").addEventListener("click", () => setMapOpen(true));
@@ -667,7 +701,11 @@
       $("scoreLabel").textContent = fmt(total);
       $("waitBot").classList.remove("show");
       $("loading").classList.add("show");
-      try { await loadLibs(); } catch (e) { keyProblem("Couldn't load Google Maps. Check your internet connection."); return; }
+      hideLoadProblem();
+      try { await loadLibs(); } catch (e) {
+        loadProblem("Couldn't load Google Maps. Check your internet connection and try again.", () => lobbyApi.startRound(r, total_, loc, endMs, roundsTotal));
+        return;
+      }
       ensureGuessMap();
       resetGuess();
       current = { id: loc.pano, pos: { lat: loc.lat, lng: loc.lng } };
@@ -698,6 +736,11 @@
       $("nextBtn").disabled = !isHost;
       $("nextBtn").textContent = isHost ? (last ? "See final standings" : "Next round") : "Waiting for host…";
     },
+    // Host hasn't moved on for 20 s: anyone can continue.
+    allowContinue(last) {
+      $("nextBtn").disabled = false;
+      $("nextBtn").textContent = last ? "Continue to final standings" : "Continue";
+    },
     // standings: [{name,color,total,me,uid}], rounds: [{actual, others:[{guess,color,name}]}]
     showFinal(standings, roundsList, isHost) {
       show("final");
@@ -717,7 +760,7 @@
   };
 
   // expose for tests
-  window.SG = { celebrate, show, fmt, distText, distanceKm, scoreFor, loadLibs, findPanorama, lobby: lobbyApi, refreshStart, isDemo: DEMO };
+  window.SG = { showBestLine, celebrate, show, fmt, distText, distanceKm, scoreFor, loadLibs, findPanorama, lobby: lobbyApi, refreshStart, isDemo: DEMO };
   window.__sg = { distanceKm, scoreFor, botGuessFor, rushFactor, isLand, botDelaySeconds, state: () => ({ mode, botLevel, total, botTotal, round, bot, playerLocked, roundDone, endsAt }) };
   refreshStart();
 })();

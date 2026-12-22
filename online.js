@@ -8,6 +8,7 @@
   const PALETTE = ["#22c55e", "#3b82f6", "#ef4444", "#eab308", "#a855f7", "#ec4899", "#14b8a6", "#f97316", "#e5e7eb", "#84cc16"];
   const MAX_PLAYERS = 10;
   const VS_SECONDS = 15;
+  const CONTINUE_AFTER = 20; // seconds on the results screen before anyone can move the game on
   const EMAIL_DOMAIN = "players.sals-guesser.app";
 
   let fb = null, auth = null, db = null, FV = null;
@@ -111,12 +112,14 @@
         profile = s.exists ? s.data() : null;
         if (profile && !profile.stats) profile.stats = emptyStats();
         refreshChip();
+        if ($("start").classList.contains("active")) SG.showBestLine();
         if ($("profile").classList.contains("active")) renderProfile();
       });
       syncClock();
       if (pendingJoin) { const c = pendingJoin; pendingJoin = null; joinLobby(c); }
     }
     refreshChip();
+    if (!u && $("start").classList.contains("active")) SG.showBestLine();
   });
 
   function refreshChip() {
@@ -146,8 +149,22 @@
     $("profStats").innerHTML =
       card("With friends", s.lobby, `<div><dt>Wins</dt><dd>${SG.fmt(s.lobby.wins || 0)}</dd></div><div><dt>Win rate</dt><dd>${pct(s.lobby.wins, s.lobby.games)}</dd></div>`) +
       card("Versus bot", s.bot, `<div><dt>Wins</dt><dd>${SG.fmt(s.bot.wins || 0)}</dd></div><div><dt>Win rate</dt><dd>${pct(s.bot.wins, s.bot.games)}</dd></div>`) +
-      card("Solo", s.solo, `<div><dt>Best game</dt><dd>${SG.fmt(s.solo.best || 0)}</dd></div>`);
+      card("Solo", s.solo, soloBests(s.solo));
   }
+  const timerName = (k) => (k === "0" ? "No timer" : `${Math.floor(k / 60)}:${String(k % 60).padStart(2, "0")}`);
+  function soloBests(m) {
+    const by = m.bestBy || {};
+    const rows = Object.keys(by).sort((a, b) => (Number(a) || 1e9) - (Number(b) || 1e9))
+      .map((k) => `<div><dt>Best (${timerName(k)})</dt><dd>${SG.fmt(by[k])}</dd></div>`).join("");
+    return rows + `<div><dt>All-time best</dt><dd>${SG.fmt(m.best || 0)}</dd></div>`;
+  }
+  // Best solo score for a timer setting, or null when signed out (the game then uses this device's best).
+  function bestFor(secs) {
+    if (!user || !profile) return null;
+    const by = (profile.stats.solo && profile.stats.solo.bestBy) || {};
+    return by[String(secs)] || 0;
+  }
+  const allTimeBest = () => (user && profile && profile.stats.solo && profile.stats.solo.best) || 0;
   async function renderLeaderboard() {
     SG.show("leaderboard");
     $("leadRows").innerHTML = `<tr><td colspan="7">Loading…</td></tr>`;
@@ -158,13 +175,24 @@
         .sort((a, b) => (b.stats.lobby.wins - a.stats.lobby.wins) || ((b.stats.lobby.wins / (b.stats.lobby.games || 1)) - (a.stats.lobby.wins / (a.stats.lobby.games || 1))) || (b.stats.lobby.games - a.stats.lobby.games));
       $("leadRows").innerHTML = rows.length ? rows.map((u, i) => {
         const m = u.stats.lobby;
-        return `<tr class="${user && u.id === user.uid ? "me" : ""}"><td>${i + 1}</td><td>${esc(u.name)}</td><td>${SG.fmt(m.wins)}</td><td>${SG.fmt(m.games)}</td><td>${pct(m.wins, m.games)}</td><td>${avg(m.points, m.rounds)}</td><td>${avgKm(m)}</td></tr>`;
+        return `<tr class="row ${user && u.id === user.uid ? "me" : ""}" tabindex="0" aria-expanded="false"><td>${i + 1}</td><td class="pl">${esc(u.name)}</td><td>${SG.fmt(m.wins)}</td><td class="x">${SG.fmt(m.games)}</td><td>${pct(m.wins, m.games)}</td><td class="x">${avg(m.points, m.rounds)}</td><td class="x">${avgKm(m)}</td></tr>` +
+          `<tr class="more" hidden><td colspan="7">Games ${SG.fmt(m.games)} · Avg points ${avg(m.points, m.rounds)} · Avg distance ${avgKm(m)}</td></tr>`;
       }).join("") : `<tr><td colspan="7">No players yet.</td></tr>`;
     } catch (e) {
       $("leadRows").innerHTML = `<tr><td colspan="7">Couldn't load the leaderboard.</td></tr>`;
     }
   }
-  function statUpdate(key, list, win, total) {
+  // Phones show rank, player, wins and win rate; tapping a row shows the rest.
+  function toggleLeadRow(e) {
+    const tr = e.target.closest("tr.row");
+    if (!tr || (e.type === "keydown" && e.key !== "Enter" && e.key !== " ")) return;
+    if (e.type === "keydown") e.preventDefault();
+    const more = tr.nextElementSibling;
+    if (!more || !more.classList.contains("more")) return;
+    more.hidden = !more.hidden;
+    tr.setAttribute("aria-expanded", String(!more.hidden));
+  }
+  function statUpdate(key, list, win, total, secs) {
     const inc = FV.increment;
     const guessed = list.filter((h) => h.guess);
     const up = {
@@ -175,14 +203,20 @@
       [`stats.${key}.km`]: inc(Math.round(guessed.reduce((s, h) => s + h.km, 0)))
     };
     if (win) up[`stats.${key}.wins`] = inc(1);
-    if (key === "solo" && profile && total > ((profile.stats.solo && profile.stats.solo.best) || 0)) up["stats.solo.best"] = total;
+    if (key === "solo" && profile) {
+      const solo = profile.stats.solo || {};
+      if (total > (solo.best || 0)) up["stats.solo.best"] = total; // all-time best, any timer
+      const k = String(secs ?? "");
+      if (k && total > ((solo.bestBy && solo.bestBy[k]) || 0)) up[`stats.solo.bestBy.${k}`] = total;
+    }
     return db.collection("users").doc(user.uid).update(up).catch((e) => console.warn("stats", e));
   }
   // Solo and bot games, called by the game engine at the end of a game.
   function recordGame(mode, history, extra) {
     if (!user || !db || mode === "lobby") return;
     if (mode === "versus") statUpdate("bot", history, extra.total > extra.botTotal, extra.total);
-    else statUpdate("solo", history, false, extra.total);
+    else if (mode === "versus-quit") statUpdate("bot", history, false, extra.total); // quit early: a loss
+    else statUpdate("solo", history, false, extra.total, extra.seconds);
   }
 
   // ---------- lobbies ----------
@@ -283,7 +317,7 @@
       updateRoundStatus();
       return;
     }
-    if (d.status === "results") { showResults(); return; }
+    if (d.status === "results") { showResults(); armContinue(); return; }
     if (d.status === "done") showFinal();
   }
 
@@ -373,7 +407,7 @@
       await db.runTransaction(async (tx) => {
         const s = await tx.get(lobbyRef());
         const d = s.data();
-        if (d && d.status === "playing" && d.round === round && d.game === game) tx.update(lobbyRef(), { status: "results" });
+        if (d && d.status === "playing" && d.round === round && d.game === game) tx.update(lobbyRef(), { status: "results", resultsAt: FV.serverTimestamp() });
       });
     } catch (e) { /* fine */ }
   }
@@ -400,15 +434,42 @@
       return { name: p.name, color: p.color, me: p.uid === user.uid, guess: g && g.g, km: g ? g.km : null, pts: g ? g.pts : 0, total: totals[p.uid] || 0 };
     }).sort((a, b) => b.total - a.total || b.pts - a.pts);
     SG.lobby.showResults(r, lobby.rounds, actual, rows, isHost());
+    armContinue();
+  }
+  // If the host doesn't move on within 20 s (closed the app, lost signal), everyone gets a Continue button.
+  let continueTimer = null;
+  function armContinue() {
+    clearTimeout(continueTimer);
+    if (!lobby || lobby.status !== "results" || isHost()) return;
+    const at = lobby.resultsAt && lobby.resultsAt.toMillis ? lobby.resultsAt.toMillis() : null;
+    if (!at) return; // server time not in yet; the next snapshot re-arms this
+    const key = `${lobby.game}:${lobby.round}`;
+    continueTimer = setTimeout(() => {
+      if (lobby && lobby.status === "results" && `${lobby.game}:${lobby.round}` === key) SG.lobby.allowContinue(lobby.round >= lobby.rounds);
+    }, Math.max(0, at + (CONTINUE_AFTER + 1) * 1000 - now()));
   }
 
+  // Next round (or final standings). The host can do it any time; anyone else once results have been up 20 s.
+  // A transaction makes two taps at once move the game on only one step.
   async function hostNext() {
-    if (!isHost() || lobby.status !== "results") return;
-    if (lobby.round >= lobby.rounds) { await lobbyRef().update({ status: "done" }); return; }
-    await lobbyRef().update({
-      status: "playing", round: lobby.round + 1, firstGuessAt: null,
-      roundEnd: lobby.seconds ? now() + 2500 + lobby.seconds * 1000 : null
-    });
+    if (!lobby || lobby.status !== "results") return;
+    const { game, round } = lobby, host = isHost();
+    $("nextBtn").disabled = true;
+    try {
+      await db.runTransaction(async (tx) => {
+        const s = await tx.get(lobbyRef());
+        const d = s.data();
+        if (!d || d.status !== "results" || d.game !== game || d.round !== round) return; // someone else already did
+        if (d.round >= d.rounds) { tx.update(lobbyRef(), { status: "done" }); return; }
+        tx.update(lobbyRef(), {
+          status: "playing", round: d.round + 1, firstGuessAt: null, resultsAt: null,
+          roundEnd: d.seconds ? now() + 2500 + d.seconds * 1000 : null
+        });
+      });
+    } catch (e) {
+      $("nextBtn").disabled = false;
+      toast(host ? "Couldn't start the next round. Try again." : "Couldn't continue yet. Try again in a moment.");
+    }
   }
 
   function showFinal(refresh) {
@@ -431,8 +492,10 @@
       if (me && standings.length > 1 && me.total === standings[0].total) SG.celebrate(); // you won (or tied for first)
     }
   }
+  const recFlag = () => `sg_rec_${code}_${lobby.game}_${lobby.startedAt || ""}`;
   function recordLobbyStats(standings) {
-    const flag = `sg_rec_${code}_${lobby.game}_${lobby.startedAt || ""}`;
+    if (standings.length < 2) return; // a one-player lobby isn't a real game: don't touch stats
+    const flag = recFlag();
     try { if (localStorage.getItem(flag)) return; localStorage.setItem(flag, "1"); } catch (e) { /* ignore */ }
     const mine = Object.values(guesses).filter((g) => g.game === lobby.game && g.uid === user.uid)
       .map((g) => ({ guess: g.g, km: g.km, pts: g.pts }));
@@ -449,14 +512,38 @@
     }
     renderLobby(); SG.show("lobby");
   }
+  // A guest quitting after round 1 is scored takes a loss (the host ending the game for everyone doesn't).
+  function quitCountsAsLoss() {
+    if (!lobby || isHost() || players().length < 2) return false;
+    return lobby.status === "results" || (lobby.status === "playing" && lobby.round > 1);
+  }
+  function recordQuitLoss() {
+    try { if (localStorage.getItem(recFlag())) return; localStorage.setItem(recFlag(), "1"); } catch (e) { /* ignore */ }
+    const upTo = lobby.status === "results" ? lobby.round : lobby.round - 1;
+    const mine = [];
+    for (let r = 1; r <= upTo; r++) {
+      const g = guesses[`${lobby.game}_${r}_${user.uid}`];
+      mine.push(g ? { guess: g.g, km: g.km, pts: g.pts } : { guess: null, km: null, pts: 0 });
+    }
+    statUpdate("lobby", mine, false, mine.reduce((s, g) => s + g.pts, 0));
+  }
   async function leave() {
     if (!code) return;
     const wasHost = isHost(), ref = lobbyRef(), uid = user && user.uid;
+    if (!wasHost && quitCountsAsLoss()) recordQuitLoss();
     exitLobby();
-    try {
-      if (wasHost) await ref.delete();
-      else if (uid) await ref.update({ [`players.${uid}`]: FV.delete() });
-    } catch (e) { /* game in progress: you just drop out */ }
+    if (!uid) return;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        if (wasHost) await ref.delete();
+        else await ref.update({ [`players.${uid}`]: FV.delete() });
+        return;
+      } catch (e) {
+        if (e && e.code === "not-found") return; // lobby already gone
+        if (attempt === 0) await new Promise((r) => setTimeout(r, 1500));
+      }
+    }
+    toast(wasHost ? "Couldn't close the lobby. Check your connection." : "Couldn't leave the lobby. You may still show as a player there. Check your connection.");
   }
 
   // ---------- wiring ----------
@@ -468,6 +555,8 @@
   $("profBack").addEventListener("click", SG.refreshStart);
   $("signOutBtn").addEventListener("click", async () => { await auth.signOut(); SG.refreshStart(); });
   $("leaderBtn").addEventListener("click", renderLeaderboard);
+  $("leadRows").addEventListener("click", toggleLeadRow);
+  $("leadRows").addEventListener("keydown", toggleLeadRow);
   $("leadBack").addEventListener("click", () => { renderProfile(); SG.show("profile"); });
   $("friendsBack").addEventListener("click", SG.refreshStart);
   $("createLobbyBtn").addEventListener("click", createLobby);
@@ -497,5 +586,5 @@
     }
   }
 
-  window.SGO = { recordGame, submitGuess, timeUp, hostNext, playAgain, leave, refreshChip, isHost: () => !!isHost() };
+  window.SGO = { recordGame, submitGuess, timeUp, hostNext, playAgain, leave, refreshChip, bestFor, allTimeBest, quitCountsAsLoss, isHost: () => !!isHost() };
 })();

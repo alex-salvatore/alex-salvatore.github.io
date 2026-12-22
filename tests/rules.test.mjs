@@ -5,7 +5,7 @@ import { doc, getDoc, setDoc, updateDoc, deleteDoc, deleteField, serverTimestamp
 
 const env = await initializeTestEnvironment({
   projectId: "demo-sals-guesser",
-  firestore: { rules: readFileSync(new URL("../firestore.rules", import.meta.url), "utf8"), host: "127.0.0.1", port: 8080 }
+  firestore: { rules: readFileSync(new URL("../firestore.rules", import.meta.url), "utf8"), host: "127.0.0.1", port: 8085 }
 });
 
 const P = (name, color, joined) => ({ name, color, joined });

@@ -301,3 +301,23 @@ body:not(.versus):not(.lobby) .final-winner{display:none}
   .win-card img{height:calc(100vh - 70px)}
 }
 @keyframes winIn{from{transform:scale(.6) rotate(-4deg);opacity:0}to{transform:none;opacity:1}}
+
+/* ---------- phase 1: loading errors, quit while loading, leaderboard on phones ---------- */
+.loading .link{margin-top:6px;position:relative;z-index:1}
+.load-error{position:absolute;inset:0;z-index:2400;display:none;align-items:center;justify-content:center;background:rgba(4,12,8,.72);
+  padding:calc(16px + var(--sat)) calc(16px + var(--sar)) calc(16px + var(--sab)) calc(16px + var(--sal))}
+.load-error.show{display:flex}
+.load-error .gm-card{max-width:380px;width:100%}
+.load-error p{margin:0 0 4px;color:var(--mute);line-height:1.4}
+.load-error [hidden]{display:none}
+.lead-table tr.more td{font-size:13px;color:var(--mute);white-space:normal;padding-top:0}
+.lead-table tr.row{cursor:default}
+@media (min-width:521px){.lead-table tr.more{display:none}}
+@media (max-width:520px){
+  .lead-table .x{display:none}
+  .lead-table tr.row{cursor:pointer}
+  .lead-table td,.lead-table th{padding:9px 8px}
+  .lead-table td.pl{max-width:150px;overflow:hidden;text-overflow:ellipsis}
+}
+.phone-only{display:none}
+@media (max-width:520px){.phone-only{display:inline}}

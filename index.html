@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 
@@ -102,9 +102,9 @@
       <h2>Leaderboard</h2>
       <span></span>
     </div>
-    <p class="sub">Ranked by wins in games with friends.</p>
+    <p class="sub">Ranked by wins in games with friends.<span class="phone-only"> Tap a player for more.</span></p>
     <div class="scroll"><table class="lead-table">
-      <thead><tr><th>#</th><th>Player</th><th>Wins</th><th>Games</th><th>Win rate</th><th>Avg points</th><th>Avg distance</th></tr></thead>
+      <thead><tr><th>#</th><th>Player</th><th>Wins</th><th class="x">Games</th><th>Win rate</th><th class="x">Avg points</th><th class="x">Avg distance</th></tr></thead>
       <tbody id="leadRows"><tr><td colspan="7">Loading…</td></tr></tbody>
     </table></div>
   </div>
@@ -161,19 +161,16 @@
 
 <!-- KEY SETUP -->
 <section id="setup" class="screen">
-  <form id="keyForm" class="start-card">
-    <h2>Connect Google Street View</h2>
-    <p class="sub">Paste your Google Maps API key. It stays on this device only.</p>
-    <label for="keyInput">API key</label>
-    <input id="keyInput" autocomplete="off" spellcheck="false" placeholder="Paste key here">
-    <label for="timeInput">Seconds per round</label>
+  <form id="settingsForm" class="start-card">
+    <h2>Settings</h2>
+    <p class="sub">Applies to solo and bot games on this device.</p>
+    <label for="timeInput">Time per round</label>
     <select id="timeInput">
       <option value="60">1:00</option>
       <option value="120" selected>2:00</option>
       <option value="180">3:00</option>
       <option value="0">No timer</option>
     </select>
-    <p id="keyError" class="error" role="alert"></p>
     <button class="btn primary big" type="submit">Save</button>
     <button id="setupBack" class="link" type="button">Back</button>
   </form>
@@ -182,7 +179,16 @@
 <!-- GAME -->
 <section id="game" class="screen">
   <div id="pano"></div>
-  <div id="loading" class="loading"><div class="spinner"></div><span>Finding a place…</span></div>
+  <div id="loading" class="loading"><div class="spinner"></div><span>Finding a place…</span>
+    <button id="loadingQuit" class="link" type="button">Main menu</button></div>
+  <div id="loadError" class="load-error" role="alertdialog" aria-labelledby="loadErrorTitle" aria-describedby="loadErrorText">
+    <div class="gm-card glass">
+      <h2 id="loadErrorTitle">Something went wrong</h2>
+      <p id="loadErrorText"></p>
+      <button id="loadRetry" class="btn primary big" type="button">Try again</button>
+      <button id="loadMenu" class="btn ghost big" type="button">Main menu</button>
+    </div>
+  </div>
 
   <header class="hud glass">
     <div class="logo">Sals<span> Guesser</span></div>
@@ -274,7 +280,7 @@
 <script src="config.js?v=5"></script>
 <script src="land.js?v=1"></script>
 <script src="locations.js"></script>
-<script src="app.js?v=8"></script>
-<script src="online.js?v=7"></script>
+<script src="app.js?v=9"></script>
+<script src="online.js?v=8"></script>
 </body>
 </html>

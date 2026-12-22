@@ -1,8 +1,9 @@
 rules_version = '2';
+// Sals Guesser database rules. Keep this file and the Firebase console in step:
+// change it here, test it, then publish it in the console together with the matching code.
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
-
 
     // Player profiles and stats: anyone signed in can read (leaderboard), only you can change yours.
     match /users/{uid} {
@@ -11,23 +12,47 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-
-    // Lobbies: up to 10 players. The host runs the game; players can only add themselves
-    // while the lobby is waiting, and can end a round if the host's phone drops.
+    // Lobbies: up to 10 players. The host runs the game.
     match /lobbies/{code} {
+      function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+      function isPlayer() { return request.auth.uid in resource.data.players; }
+      // Only your own entry in the player list changes.
+      function onlyMyEntry() {
+        return changed().hasOnly(['players'])
+          && request.resource.data.players.diff(resource.data.players).affectedKeys().hasOnly([request.auth.uid]);
+      }
+
       allow read: if signedIn();
       allow create: if signedIn() && request.resource.data.host == request.auth.uid
                     && request.resource.data.players.size() <= 10;
       allow update: if signedIn() && request.resource.data.players.size() <= 10 && (
+        // The host can change anything.
         resource.data.host == request.auth.uid
-        || (resource.data.status == 'waiting'
-            && (request.auth.uid in request.resource.data.players || request.auth.uid in resource.data.players)
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['players']))
-        || (request.auth.uid in resource.data.players
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['roundEnd', 'firstGuessAt', 'status']))
+        // Join: add only yourself, only while the lobby is waiting.
+        || (resource.data.status == 'waiting' && !isPlayer() && onlyMyEntry()
+            && request.auth.uid in request.resource.data.players)
+        // Leave: remove only yourself, at any time.
+        || (isPlayer() && onlyMyEntry() && !(request.auth.uid in request.resource.data.players))
+        // During a round: start the first-guess countdown or end the round (stamped with the server's time).
+        || (isPlayer() && resource.data.status == 'playing'
+            && changed().hasOnly(['roundEnd', 'firstGuessAt', 'status', 'resultsAt'])
+            && ((request.resource.data.status == 'playing' && !changed().hasAny(['resultsAt']))
+                || (request.resource.data.status == 'results'
+                    && (!changed().hasAny(['resultsAt']) || request.resource.data.resultsAt == request.time))))
+        // Host gone: once results have been up 20 seconds, any player can start the next round or finish.
+        || (isPlayer() && resource.data.status == 'results'
+            && resource.data.get('resultsAt', null) is timestamp
+            && request.time > resource.data.resultsAt + duration.value(20, 's')
+            && ((resource.data.round < resource.data.rounds
+                 && changed().hasOnly(['status', 'round', 'firstGuessAt', 'roundEnd', 'resultsAt'])
+                 && request.resource.data.status == 'playing'
+                 && request.resource.data.round == resource.data.round + 1
+                 && request.resource.data.resultsAt == null)
+                || (resource.data.round >= resource.data.rounds
+                    && changed().hasOnly(['status'])
+                    && request.resource.data.status == 'done')))
       );
       allow delete: if signedIn() && resource.data.host == request.auth.uid;
-
 
       // One guess per player per round; you can only submit your own.
       match /guesses/{gid} {

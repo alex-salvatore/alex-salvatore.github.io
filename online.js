@@ -21,6 +21,7 @@
 
   let user = null, profile = null, unsubProfile = null, clockOffset = 0;
   const now = () => Date.now() + clockOffset;
+  const toLocal = (ms) => (ms ? ms - clockOffset : ms); // shared deadline -> this device's clock
 
   // ---------- helpers ----------
   const emptyMode = () => ({ games: 0, wins: 0, rounds: 0, guessed: 0, points: 0, km: 0 });
@@ -287,11 +288,13 @@
       snap.docChanges().forEach((ch) => { if (ch.type === "removed") delete guesses[ch.doc.id]; else guesses[ch.doc.id] = ch.doc.data(); });
       onGuesses();
     });
+    listenChat();
     clearInterval(endCheck);
     endCheck = setInterval(checkRoundEnd, 1000);
   }
   function stopListening() {
     if (unsubLobby) unsubLobby(); if (unsubGuesses) unsubGuesses();
+    resetChat();
     unsubLobby = unsubGuesses = null; clearInterval(endCheck);
   }
   function exitLobby(message) {
@@ -305,15 +308,20 @@
   function onLobby(d) {
     if (!d) { exitLobby(isHost() ? null : "The host closed the lobby."); return; }
     if (!user || !d.players || !d.players[user.uid]) { exitLobby("You're no longer in this lobby."); return; }
+    const firstLook = !lobby;
     lobby = d;
     document.body.classList.toggle("is-host", isHost());
+    if (firstLook) renderChat();
     if (d.status === "waiting") { renderLobby(); if (!$("lobby").classList.contains("active") && !$("final").classList.contains("active")) SG.show("lobby"); return; }
     if (d.status === "playing") {
       const key = `${d.game}:${d.round}`;
       if (shown.round !== key) {
         shown.round = key;
-        SG.lobby.startRound(d.round, myTotal(d.game, d.round - 1), d.locs[d.round - 1], d.roundEnd, d.rounds);
-      } else SG.lobby.setEnd(d.roundEnd);
+        SG.lobby.startRound(d.round, myTotal(d.game, d.round - 1), d.locs[d.round - 1], toLocal(d.roundEnd), d.rounds);
+      } else {
+        alertFirstGuess();
+        SG.lobby.setEnd(toLocal(d.roundEnd));
+      }
       updateRoundStatus();
       return;
     }
@@ -384,12 +392,28 @@
 
   function onGuesses() {
     if (!lobby) return;
-    if (lobby.status === "playing") { updateRoundStatus(); checkRoundEnd(); }
+    if (lobby.status === "playing") { alertFirstGuess(); updateRoundStatus(); checkRoundEnd(); }
     else if (lobby.status === "results") showResults(true);
     else if (lobby.status === "done") showFinal(true);
   }
+  function firstGuesser() {
+    const g = roundGuesses(lobby.game, lobby.round).filter((x) => x.g && x.uid !== user.uid).sort((a, b) => a.at - b.at)[0];
+    return g ? g.name : "";
+  }
+  function alertFirstGuess() { if (lobby.firstGuessAt) SG.lobby.firstGuess(firstGuesser(), toLocal(lobby.roundEnd)); }
+  // Scores in the top bar. Only finished rounds count, so nobody can tell how good a guess was mid-round.
+  function updateScores() {
+    const totals = totalsFor(lobby.game, lobby.round - 1);
+    const mine = totals[user.uid] || 0;
+    const others = players().filter((p) => p.uid !== user.uid).map((p) => ({ name: p.name, total: totals[p.uid] || 0 }));
+    const rival = [...others].sort((a, b) => Math.abs(a.total - mine) - Math.abs(b.total - mine) || b.total - a.total)[0] || null;
+    const place = others.filter((o) => o.total > mine).length + 1;
+    const ord = `${place}${place === 1 ? "st" : place === 2 ? "nd" : place === 3 ? "rd" : "th"}`;
+    SG.lobby.setScores(mine, others.length > 1 && lobby.round > 1 ? ord : "", rival);
+  }
   function updateRoundStatus() {
     if (!lobby || lobby.status !== "playing") return;
+    updateScores();
     const list = players();
     const done = roundGuesses(lobby.game, lobby.round).filter((g) => lobby.players[g.uid]).length;
     const hurry = lobby.firstGuessAt && !SG.lobby.alreadyGuessed();
@@ -546,7 +570,96 @@
     toast(wasHost ? "Couldn't close the lobby. Check your connection." : "Couldn't leave the lobby. You may still show as a player there. Check your connection.");
   }
 
+  // ---------- lobby chat ----------
+  const CHAT_KEEP = 100, BUBBLE_MS = 4000;
+  let messages = [], unsubChat = null, chatReady = false, chatSeen = new Set(), lastSent = 0;
+  const chatOpen = () => $("chatPanel").classList.contains("show");
+  // A code can be reused once its lobby is gone, so each message carries the lobby's creation time.
+  const myMessages = () => (lobby ? messages.filter((m) => m.lobby === lobby.createdAt) : []);
+  function setUnread(on) {
+    document.body.classList.toggle("chat-unread", on);
+    document.querySelectorAll(".chat-btn").forEach((b) => b.setAttribute("aria-label", on ? "Open chat, new messages" : "Open chat"));
+  }
+  function resetChat() {
+    if (unsubChat) unsubChat();
+    unsubChat = null; messages = []; chatReady = false; chatSeen = new Set();
+    $("chatPanel").classList.remove("show"); $("chatBubbles").textContent = ""; $("chatInput").value = "";
+    setUnread(false);
+  }
+  function listenChat() {
+    unsubChat = lobbyRef().collection("messages").orderBy("at").limitToLast(CHAT_KEEP).onSnapshot((snap) => {
+      messages = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      const fresh = messages.filter((m) => !chatSeen.has(m.id));
+      fresh.forEach((m) => chatSeen.add(m.id));
+      if (chatReady && lobby) fresh.filter((m) => m.lobby === lobby.createdAt && m.uid !== user.uid).forEach((m) => { if (!chatOpen()) { setUnread(true); bubble(m); } });
+      chatReady = true; // what was there when you joined is history, not news
+      renderChat();
+    }, () => { /* lobby closed or connection lost: onLobby handles it */ });
+  }
+  // One message as an element: colour dot, name, text. textContent only, so nothing typed can run as code.
+  function messageEl(tag, m) {
+    const el = document.createElement(tag), who = document.createElement("b"), dot = document.createElement("i"), text = document.createElement("span");
+    const p = (lobby && lobby.players[m.uid]) || {};
+    dot.style.background = p.color || "#999";
+    who.append(dot, m.uid === user.uid ? "You" : m.name);
+    text.textContent = m.text;
+    el.append(who, text);
+    return el;
+  }
+  function bubble(m) {
+    const box = $("chatBubbles");
+    while (box.children.length > 1) box.firstChild.remove(); // two at most
+    const el = messageEl("button", m);
+    el.className = "chat-bubble";
+    el.addEventListener("click", openChat);
+    box.append(el);
+    setTimeout(() => el.remove(), BUBBLE_MS);
+  }
+  function renderChat() {
+    const log = $("chatLog"), atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
+    const list = myMessages();
+    log.textContent = "";
+    if (!list.length) { const li = document.createElement("li"); li.className = "empty"; li.textContent = "No messages yet. Say hi!"; log.append(li); return; }
+    list.forEach((m) => { const li = messageEl("li", m); if (m.uid === user.uid) li.className = "me"; log.append(li); });
+    if (atEnd || list[list.length - 1].uid === user.uid) log.scrollTop = log.scrollHeight;
+  }
+  function openChat() {
+    if (!lobby) return;
+    $("chatPanel").classList.add("show"); $("chatBubbles").textContent = "";
+    setUnread(false); fitChat();
+    $("chatLog").scrollTop = $("chatLog").scrollHeight;
+    // Phones: don't pop the keyboard up over the game until you tap the box.
+    (matchMedia("(hover:hover)").matches ? $("chatInput") : $("chatClose")).focus();
+  }
+  function closeChat() { $("chatInput").blur(); $("chatPanel").classList.remove("show"); }
+  // Keep the panel above the on-screen keyboard.
+  function fitChat() {
+    const v = window.visualViewport;
+    if (!v) return;
+    $("chatPanel").style.setProperty("--vt", `${v.offsetTop}px`);
+    $("chatPanel").style.setProperty("--vh", `${v.height}px`);
+  }
+  async function sendChat(e) {
+    e.preventDefault();
+    const input = $("chatInput"), text = input.value.trim();
+    if (!text || !lobby || Date.now() - lastSent < 1000) return; // one message a second
+    lastSent = Date.now();
+    input.value = "";
+    $("chatSend").disabled = true; setTimeout(() => { $("chatSend").disabled = false; }, 1000);
+    try {
+      await lobbyRef().collection("messages").add({ uid: user.uid, name: lobby.players[user.uid].name, text, lobby: lobby.createdAt, at: FV.serverTimestamp() });
+    } catch (err) {
+      if (!input.value) input.value = text;
+      toast("Message didn't send. Try again.");
+    }
+  }
+
   // ---------- wiring ----------
+  document.querySelectorAll(".chat-btn").forEach((b) => b.addEventListener("click", () => (chatOpen() ? closeChat() : openChat())));
+  $("chatClose").addEventListener("click", closeChat);
+  $("chatForm").addEventListener("submit", sendChat);
+  addEventListener("keydown", (e) => { if (e.key === "Escape" && chatOpen()) closeChat(); });
+  if (window.visualViewport) ["resize", "scroll"].forEach((n) => window.visualViewport.addEventListener(n, () => { if (chatOpen()) fitChat(); }));
   $("profileChip").addEventListener("click", () => requireAuth(null, () => { renderProfile(); SG.show("profile"); }));
   $("friendsBtn").addEventListener("click", () => requireAuth("Sign in to play with friends.", () => { $("friendsError").textContent = ""; SG.show("friends"); }));
   $("accountForm").addEventListener("submit", submitAccount);

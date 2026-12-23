@@ -15,6 +15,7 @@ Play: https://alex-salvatore.github.io/
 - `users/{uid}`: name and stats (`stats.lobby`, `stats.bot`, `stats.solo`: games, wins, rounds, guessed, points, km; solo also has `best` (all-time) and `bestBy.{seconds}` (best per timer setting)).
 - `lobbies/{CODE}`: host, players (max 10), settings, status (`waiting` → `playing` → `results` → … → `done`), locations, round timing, `resultsAt` (server time the round's results appeared).
 - `lobbies/{CODE}/guesses/{game}_{round}_{uid}`: each player's guess and points.
+- `lobbies/{CODE}/messages/{id}`: chat messages (sender, name, text up to 200 characters, the lobby's `createdAt`, server time). The app loads the latest 100. Only the lobby's players can read or send them, and nobody can once the lobby is closed.
 - Security rules live in `firestore.rules`. Signed-in only; you can only edit your own profile and submit your own guesses; players can join (add only themselves) while a lobby is waiting and leave (remove only themselves) at any time; if the host doesn't move on within 20 seconds of results, any player can.
 - The rules aren't deployed from this repo: after changing `firestore.rules`, run the tests, then paste the file into Firebase console → Firestore → Rules and publish it together with the matching code.
 

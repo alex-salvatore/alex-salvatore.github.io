@@ -1,7 +1,7 @@
 // Tests for firestore.rules, run against the Firebase emulator:  cd tests && npm install && npm test
 import { readFileSync } from "node:fs";
 import { initializeTestEnvironment, assertSucceeds, assertFails } from "@firebase/rules-unit-testing";
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, deleteField, serverTimestamp, Timestamp } from "firebase/firestore";
+import { doc, getDoc, getDocs, collection, query, orderBy, limitToLast, setDoc, updateDoc, deleteDoc, deleteField, serverTimestamp, Timestamp } from "firebase/firestore";
 
 const env = await initializeTestEnvironment({
   projectId: "demo-sals-guesser",
@@ -88,6 +88,25 @@ await deny("signed-out visitor reads a lobby", base(), () => getDoc(doc(env.unau
 await allow("player saves their own guess", playing, () => setDoc(doc(as("ann"), "lobbies/TEST/guesses/1_1_ann"), { uid: "ann", game: 1, r: 1, pts: 10 }));
 await deny("player saves a guess for someone else", playing, () => setDoc(doc(as("ann"), "lobbies/TEST/guesses/1_1_bob"), { uid: "bob", game: 1, r: 1, pts: 5000 }));
 await deny("outsider saves a guess", playing, () => setDoc(doc(as("cat"), "lobbies/TEST/guesses/1_1_cat"), { uid: "cat", game: 1, r: 1, pts: 10 }));
+// --- chat ---
+const msg = (extra = {}) => ({ uid: "ann", name: "Ann", text: "hi", lobby: 1, at: serverTimestamp(), ...extra });
+const post = (uid, data) => () => setDoc(doc(as(uid), "lobbies/TEST/messages/m1"), data);
+const readChat = (db) => getDocs(query(collection(db, "lobbies/TEST/messages"), orderBy("at"), limitToLast(100)));
+await allow("player sends a message mid-round", playing, post("ann", msg()));
+await allow("player sends a message while waiting", base(), post("ann", msg()));
+await allow("player sends exactly 200 characters", playing, post("ann", msg({ text: "x".repeat(200) })));
+await deny("player sends 201 characters", playing, post("ann", msg({ text: "x".repeat(201) })));
+await deny("player sends an empty message", playing, post("ann", msg({ text: "" })));
+await deny("player posts as someone else", playing, post("ann", msg({ uid: "bob", name: "Bob" })));
+await deny("player uses another player's name", playing, post("ann", msg({ name: "Bob" })));
+await deny("player fakes the time", playing, post("ann", msg({ at: ago(60) })));
+await deny("player adds extra fields", playing, post("ann", msg({ admin: true })));
+await deny("outsider sends a message", playing, post("cat", msg({ uid: "cat", name: "Cat" })));
+await allow("player reads the chat", playing, () => readChat(as("ann")));
+await deny("outsider reads the chat", playing, () => readChat(as("cat")));
+await deny("signed-out visitor reads the chat", playing, () => readChat(env.unauthenticatedContext().firestore()));
+await deny("player edits a message", playing, async () => { await post("ann", msg())(); await updateDoc(doc(as("ann"), "lobbies/TEST/messages/m1"), { text: "changed" }); });
+await deny("chat can't be read once the lobby is closed", playing, async () => { await deleteDoc(lobby("host")); await readChat(as("ann")); });
 // --- profiles ---
 await allow("player updates their own profile", base(), () => updateDoc(doc(as("ann"), "users/ann"), { lastSeen: serverTimestamp() }));
 await deny("player edits someone else's profile", base(), () => updateDoc(doc(as("bob"), "users/ann"), { name: "x" }));

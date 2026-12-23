@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
 
@@ -132,7 +132,7 @@
     <div class="page-head">
       <button id="lobbyLeave" class="icon-btn-inline" aria-label="Leave lobby"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
       <h2>Lobby <span id="lobbyCode" class="code"></span></h2>
-      <span id="lobbyCount" class="count"></span>
+      <span class="head-end"><span id="lobbyCount" class="count"></span><button class="icon-btn-inline chat-btn" aria-label="Open chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H4l2.2-3.1A8 8 0 1 1 21 12z"/></svg><i class="unread"></i></button></span>
     </div>
     <div class="lobby-grid">
       <div class="lobby-col">
@@ -195,9 +195,13 @@
     <div class="stat"><span>Round</span><b id="roundLabel">1 / 5</b></div>
     <div class="stat"><span id="scoreName">Score</span><b id="scoreLabel">0</b></div>
     <div class="stat vs-only"><span id="botName">Bot</span><b id="botScoreLabel">0</b></div>
+    <div id="rivalStat" class="stat rival lobby-only" hidden><span id="rivalName"></span><b id="rivalScore">0</b></div>
+    <button class="hud-btn chat-btn lobby-only" aria-label="Open chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H4l2.2-3.1A8 8 0 1 1 21 12z"/></svg><i class="unread"></i></button>
     <button id="gameMenuBtn" class="hud-btn" aria-label="Game menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
   </header>
 
+  <div id="alertEdge" class="alert-edge" aria-hidden="true"></div>
+  <div id="alertBanner" class="alert-banner" role="alert"></div>
   <div id="timer" class="timer glass">2:00</div>
   <div id="botStatus" class="bot-status glass" role="status"></div>
   <div id="waitBot" class="wait-bot glass" role="status">Guess locked in. Waiting for the bot…</div>
@@ -220,6 +224,7 @@
 <section id="result" class="screen">
   <div id="resultMap"></div>
   <button id="resultMenuBtn" class="corner-btn glass" aria-label="Game menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+  <button class="corner-btn second glass chat-btn lobby-only" aria-label="Open chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H4l2.2-3.1A8 8 0 1 1 21 12z"/></svg><i class="unread"></i></button>
   <div class="result-card glass">
     <div class="result-top solo-only">
       <div><span class="label">Points</span><b id="resPoints" class="points">0</b></div>
@@ -251,6 +256,7 @@
     <div class="final-actions">
       <button id="againBtn" class="btn primary big">Play again</button>
       <button id="menuBtn" class="btn ghost big">Menu</button>
+      <button class="btn ghost big chat-btn lobby-only" aria-label="Open chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H4l2.2-3.1A8 8 0 1 1 21 12z"/></svg><i class="unread"></i></button>
     </div>
   </div>
 </section>
@@ -262,6 +268,21 @@
     <img src="alex.webp" alt="Alex skydiving" width="321" height="480">
   </div>
 </div>
+
+<!-- LOBBY CHAT -->
+<div id="chatBubbles" class="chat-bubbles" aria-live="polite"></div>
+<section id="chatPanel" class="chat-panel" role="dialog" aria-labelledby="chatTitle">
+  <div class="chat-head">
+    <h2 id="chatTitle">Chat</h2>
+    <button id="chatClose" class="icon-btn-inline" aria-label="Close chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <ol id="chatLog" class="chat-log"></ol>
+  <form id="chatForm" class="chat-form">
+    <label for="chatInput" class="sr">Message</label>
+    <input id="chatInput" maxlength="200" autocomplete="off" enterkeyhint="send" placeholder="Message everyone">
+    <button id="chatSend" class="btn primary" type="submit">Send</button>
+  </form>
+</section>
 
 <!-- IN-GAME MENU -->
 <div id="gameMenu" class="game-menu" role="dialog" aria-modal="true" aria-labelledby="gmTitle">
@@ -280,7 +301,7 @@
 <script src="config.js?v=5"></script>
 <script src="land.js?v=1"></script>
 <script src="locations.js"></script>
-<script src="app.js?v=9"></script>
-<script src="online.js?v=8"></script>
+<script src="app.js?v=10"></script>
+<script src="online.js?v=9"></script>
 </body>
 </html>

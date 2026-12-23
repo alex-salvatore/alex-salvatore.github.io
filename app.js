@@ -332,6 +332,7 @@
     t.classList.remove("hidden");
     t.textContent = clock(Math.ceil(left));
     t.classList.toggle("low", left <= 15);
+    if (left <= 15 && left > 0 && Date.now() >= alertHold) raiseAlert("");
     if (left <= 0) { clearInterval(timerId); timeUp(); }
   }
   function startTimer() {
@@ -341,6 +342,24 @@
     tick();
     timerId = setInterval(tick, 250);
   }
+  // Red alert: once a round, when 15 seconds are left or someone else guesses first. Never blocks taps.
+  let alerted = false, alertTimer = null, alertHold = 0;
+  function raiseAlert(who, endMs = endsAt) {
+    if (alerted || !current || roundDone || playerLocked) return;
+    const left = Math.max(1, Math.min(VS_SECONDS, Math.ceil((endMs - Date.now()) / 1000)));
+    alerted = true;
+    $("alertBanner").textContent = `${who ? `${who} guessed! ` : ""}${left} second${left === 1 ? "" : "s"} left`;
+    $("alertEdge").classList.add("on");
+    $("alertBanner").classList.add("show");
+    document.body.classList.add("alerting");
+    clearTimeout(alertTimer);
+    alertTimer = setTimeout(hideAlertBanner, 2400);
+  }
+  function hideAlertBanner() {
+    $("alertBanner").classList.remove("show");
+    document.body.classList.remove("alerting");
+  }
+  function clearAlert() { clearTimeout(alertTimer); hideAlertBanner(); $("alertEdge").classList.remove("on"); }
   function countdown(sec) { endsAt = Math.min(endsAt, Date.now() + sec * 1000); tick(); }
 
   function setBotStatus(text, done) {
@@ -366,6 +385,7 @@
     bot.guess = botGuess();
     if (playerLocked) { finishRound(); return; }
     setBotStatus(`Bot guessed! You have ${VS_SECONDS} seconds`, true);
+    raiseAlert("Bot", Math.min(endsAt, Date.now() + VS_SECONDS * 1000));
     countdown(VS_SECONDS);
   }
 
@@ -395,6 +415,7 @@
       if (mySession !== session) { busy = false; return; }
       $("loading").classList.remove("show");
       roundDone = false; playerLocked = false; playerGuess = null;
+      alerted = false; clearAlert();
       $("waitBot").classList.remove("show");
       startTimer();
       if (mode === "versus") startBot();
@@ -425,6 +446,7 @@
     botTimer = setTimeout(botLocks, Math.max(0, bot.dueAt - Date.now()));
   }
   function lockAndWait(text) {
+    clearAlert();
     setMapOpen(false);
     $("mapWrap").classList.add("locked");
     $("waitBot").textContent = text;
@@ -445,6 +467,7 @@
   function finishRound() {
     if (roundDone) return;
     roundDone = true;
+    clearAlert();
     clearInterval(timerId);
     clearTimeout(botTimer);
     $("waitBot").classList.remove("show");
@@ -623,6 +646,7 @@
   }
   function refreshStart() {
     session++;
+    clearAlert();
     $("gameMenu").classList.remove("show");
     $("loading").classList.remove("show");
     hideLoadProblem();
@@ -711,6 +735,7 @@
       current = { id: loc.pano, pos: { lat: loc.lat, lng: loc.lng } };
       showPanorama(current.id);
       roundDone = false; playerLocked = false; playerGuess = null;
+      alerted = false; clearAlert();
       $("loading").classList.remove("show");
       endsAt = endMs || Infinity;
       tick();
@@ -719,9 +744,19 @@
     setEnd(endMs) { endsAt = endMs || Infinity; tick(); },
     setStatus(text, done) { setBotStatus(text, done); },
     alreadyGuessed() { return playerLocked; },
+    // name is "" when the guess itself hasn't arrived yet: wait a moment for it before the plain alert.
+    firstGuess(name, endMs) { if (name) raiseAlert(name, endMs || Infinity); else if (alertHold < Date.now() - 20000) alertHold = Date.now() + 1000; },
+    // Top bar: your total and place, plus the player whose total is closest to yours.
+    setScores(mine, place, rival) {
+      total = mine;
+      $("scoreLabel").textContent = fmt(mine);
+      $("scoreName").textContent = place ? `You · ${place}` : "You";
+      $("rivalStat").hidden = !rival;
+      if (rival) { $("rivalName").textContent = rival.name; $("rivalScore").textContent = fmt(rival.total); }
+    },
     // rows: [{name,color,guess,km,pts,total,me}], sorted by total
     showResults(r, roundsTotal, actual, rows, isHost) {
-      roundDone = true; clearInterval(timerId);
+      roundDone = true; clearInterval(timerId); clearAlert();
       $("waitBot").classList.remove("show");
       current = null;
       const h = { actual, others: rows.map((x) => ({ guess: x.guess, color: x.color, name: x.name })) };

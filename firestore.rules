@@ -61,6 +61,23 @@ service cloud.firestore {
                       && request.auth.uid in get(/databases/$(database)/documents/lobbies/$(code)).data.players;
         allow update, delete: if false;
       }
+
+      // Chat: only this lobby's players can read or write. Messages carry the sender's real ID and name
+      // and the server's time, are 1 to 200 characters, and can't be changed afterwards.
+      match /messages/{mid} {
+        function lobbyDoc() { return get(/databases/$(database)/documents/lobbies/$(code)).data; }
+        allow read: if signedIn() && request.auth.uid in lobbyDoc().players;
+        allow create: if signedIn() && request.auth.uid in lobbyDoc().players
+                      && request.resource.data.keys().hasOnly(['uid', 'name', 'text', 'lobby', 'at'])
+                      && request.resource.data.uid == request.auth.uid
+                      && request.resource.data.name == lobbyDoc().players[request.auth.uid].name
+                      && request.resource.data.lobby == lobbyDoc().createdAt
+                      && request.resource.data.at == request.time
+                      && request.resource.data.text is string
+                      && request.resource.data.text.size() > 0
+                      && request.resource.data.text.size() <= 200;
+        allow update, delete: if false;
+      }
     }
   }
 }
